@@ -4,9 +4,8 @@
 --
 -- 'nvim-autopairs' is the single pair engine: it maps the bracket keys plus
 -- `<CR>` and `<BS>`, and it is the only one of the two candidates that can
--- express multi-character LaTeX pairs such as `\(` `\)`. 'mini.pairs' is
--- deliberately not set up -- having both meant whichever loaded last silently
--- won every key.
+-- express multi-character LaTeX pairs such as `\(` `\)`. 'mini.pairs' only
+-- handles the command line ('plugin/30_mini.lua'), so the two never compete.
 
 local add = vim.pack.add
 local later = Config.later
@@ -20,14 +19,10 @@ later(function()
 	npairs.setup()
 
 	npairs.add_rules({
-		-- Inline math. Typing the closing `$` steps over the one that was
-		-- inserted for you instead of opening a second pair (which is what
-		-- turned `$x$` into `$x$$$`). No pair after `\` so `\$` stays literal.
+		-- Inline math. Typing the closing `$` steps over the inserted one instead
+		-- of opening a second pair (`$x$` → `$x$$$`); `cond.move_right()` only
+		-- knows brackets and quotes. No pair after `\` so `\$` stays literal.
 		Rule("$", "$", { "tex", "plaintex" })
-			-- Step over the closing `$` instead of opening a second pair, which
-			-- is what turned `$x$` into `$x$$$`. `cond.move_right()` cannot be
-			-- used: it only recognises brackets and quotes, and returns false
-			-- for every other character.
 			:with_move(
 				function(opts)
 					return opts.next_char == opts.char
@@ -45,7 +40,7 @@ later(function()
 	-- Don't pair a bracket typed straight after `@`. Every LaTeX snippet in
 	-- 'after/snippets/latex.json' is prefixed with `@`, including `@(` and `@[`
 	-- for `\left( ... \right)` and `\left[ ... \right]`. Auto-pairing turns
-	-- those two into `@()` and `@[]` before <C-k> gets a chance to expand them,
+	-- those two into `@()` and `@[]` before <Tab> gets a chance to expand them,
 	-- and `MiniSnippets.default_match()` only looks at the text *before* the
 	-- cursor, so the snippet does expand -- leaving the orphaned `)` or `]`
 	-- behind as `\left(  \right))`. The `@` prefix is never a real bracket
@@ -60,7 +55,7 @@ later(function()
 	require("nvim-ts-autotag").setup({
 		opts = {
 			enable_close = true, -- Auto close tags
-			enable_rename = true, -- Auto rename pairs of tags
+			enable_rename = false, -- LSP linked editing renames closing tags (40_lsp.lua)
 			enable_close_on_slash = false, -- Auto close on trailing </
 		},
 		-- Per-filetype overrides take priority over `opts` above

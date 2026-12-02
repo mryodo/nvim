@@ -99,22 +99,28 @@ now(function()
 	--
 	-- 'jb.nvim' stays installed: `jb.borders` is used across
 	-- this config and `:colorscheme jb` still works. The JetBrains-specific
-	-- highlight groups it would otherwise define (dialog and tool-window
-	-- borders, `JBIcon*`, the statusline groups) are bridged to standard ones
-	-- for every other scheme in 'plugin/90_theme_compat.lua'.
+	-- highlight groups it would otherwise define (dialog borders, `JBIcon*`)
+	-- are bridged to standard ones for every other scheme in
+	-- 'plugin/90_theme_compat.lua'.
 	add({ "https://github.com/oskarnurm/koda.nvim" })
-	require("koda").setup({ theme = { dark = "dark", light = "glade" } })
+	require("koda").setup({
+		theme = { dark = "dark", light = "glade" },
+		on_highlights = function(hl, c)
+			-- VimTeX syntax groups: koda defines none, defaults collapse to grey.
+			-- Map them onto koda's own roles / markdown groups so tex, markdown
+			-- and typst read alike across dark/glade.
+			hl["@markup.math"] = { fg = c.info } -- koda: Special (= fg), math ≠ prose
+			hl.texMathZone = { link = "@markup.math" }
+			hl.texMathDelimZone = { fg = c.info, bold = true } -- $ \( \[ edges
+			hl.texMathCmd = { link = "Function" } -- \sum \log inside math
+			hl.texEnvArgName = { link = "Constant" } -- {theorem} {align}
+			hl.texCmdPart = { link = "@markup.heading" } -- \section
+			hl.texPartArgTitle = { link = "@markup.heading" }
+			hl.texRefArg = { link = "@markup.link" } -- \ref \cref \cite keys
+			hl.texSpecialChar = { link = "Delimiter" } -- ~ \\ &
+		end,
+	})
 
-	-- local background_schemes = { light = "sw1comm", dark = "hellbound" }
-	-- local background_schemes = { light = "sw1comm", dark = "sanzo" }
-	-- local background_schemes = { light = "ayugloom", dark = "ayugloom" }
-	-- local background_schemes = { light = "koda-dark", dark = "koda-dark" }
-	-- local background_schemes = { light = "sw1comm", dark = "koda-dark" }
-	-- local background_schemes = { light = "sw1comm", dark = "ayugloom" }
-	-- local background_schemes = { light = "everforest-light", dark = "everforest-dark" }
-	-- local background_schemes = { light = "rwth-light", dark = "rwth-dark" }
-	-- local background_schemes = { light = "circadia-light", dark = "circadia-dark" }
-	-- local background_schemes = { light = "minischeme2-light", dark = "minischeme2-dark" }
 	local background_schemes = { light = "koda-glade", dark = "koda-dark" }
 
 	-- Persisted across sessions so a new `nvim` starts in whatever 'background'
@@ -197,6 +203,9 @@ now(function()
 	end
 
 	local toggle_background = function()
+		-- Setting 'background' reloads `g:colors_name`; clear it so the scheme
+		-- is only loaded once, by `:colorscheme` below
+		vim.g.colors_name = nil
 		vim.o.background = vim.o.background == "dark" and "light" or "dark"
 		local scheme = background_schemes[vim.o.background]
 		vim.cmd("colorscheme " .. scheme)
@@ -225,6 +234,17 @@ later(function()
 		indent = { char = "▏", tab_char = "▏", highlight = "IndentFaint" },
 		scope = { char = "▏", show_start = false, show_end = false, highlight = "IndentScope" },
 	})
+
+	-- Nested brackets coloured by depth: LaTeX math braces, Julia/TS calls.
+	-- Attaches itself on `FileType` (colours come from koda); buffers opened
+	-- before this `later()` ran are attached here.
+	add({ "https://gitlab.com/HiPhish/rainbow-delimiters.nvim" })
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
+		if vim.api.nvim_buf_is_loaded(buf) and lang and require("rainbow-delimiters.config").enabled_for(lang) then
+			pcall(require("rainbow-delimiters.lib").attach, buf)
+		end
+	end
 
 	add({ "https://github.com/nvim-treesitter/nvim-treesitter-textobjects" })
 	require("nvim-treesitter-textobjects").setup({
@@ -288,10 +308,11 @@ later(function()
 end)
 
 -- Messages and notifications =================================================
+-- ui2 (command line and messages) is enabled in 'plugin/10_options.lua'.
+
 -- 'fidget.nvim' owns `vim.notify`. Its own progress subsystem is turned off:
 -- LSP progress is already on the status line ('plugin/92_statusline.lua', the
--- `lsp_progress` component), and two spinners for the same handshake is one
--- too many. Drop `ignore` below to let fidget have it back.
+-- `lsp_status` component). Drop `poll_rate = false` to let fidget have it back.
 later(function()
 	add({ "https://github.com/j-hui/fidget.nvim" })
 	require("fidget").setup({
@@ -305,13 +326,7 @@ later(function()
 				x_padding = 1,
 			},
 		},
-		progress = {
-			ignore = {
-				function()
-					return true
-				end,
-			},
-		},
+		progress = { poll_rate = false },
 	})
 
 	-- Route `window/showMessage` through the same notifier
@@ -323,12 +338,4 @@ later(function()
 			group = "lsp",
 		})
 	end
-
-	require("vim._core.ui2").enable({
-		enable = true,
-		msg = {
-			targets = { bufwrite = "msg", undo = "msg" },
-			timeout = 4000,
-		},
-	})
 end)

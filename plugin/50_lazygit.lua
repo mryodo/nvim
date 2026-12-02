@@ -18,10 +18,8 @@ local function open_lazygit()
 		height = win_height,
 		row = math.floor((height - win_height) / 2),
 		col = math.floor((width - win_width) / 2),
-		style = "minimal",
-		border = "solid",
+		style = "minimal", -- border comes from 'winborder'
 	})
-	vim.wo[win].winhighlight = "Normal:NormalFloat,FloatBorder:FloatBorder"
 
 	-- Start lazygit (fresh every time)
 	vim.fn.jobstart("lazygit", {

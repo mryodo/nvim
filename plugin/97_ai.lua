@@ -6,8 +6,7 @@ local add = vim.pack.add
 local later = Config.later
 
 -- opencode ===================================================================
--- Deferred: this block only registers keymaps and a `vim.g` table, neither of
--- which can be reached before the first event-loop tick.
+-- Deferred: this block only registers keymaps.
 later(function()
 	vim.pack.add({
 		{
@@ -15,11 +14,6 @@ later(function()
 			version = vim.version.range("*"), -- Latest stable release
 		},
 	})
-
-	---@type opencode.Opts
-	vim.g.opencode_opts = {
-		-- Your configuration, if any; goto definition on the type for details
-	}
 
 	-- Recommended/example keymaps
 	vim.keymap.set({ "n", "x" }, "<C-a>", function()
@@ -57,13 +51,31 @@ later(function()
 	vim.keymap.set("n", "<leader>aa", "<cmd>ClaudeCodeDiffAccept<cr>", { desc = "Accept diff" })
 	vim.keymap.set("n", "<leader>ad", "<cmd>ClaudeCodeDiffDeny<cr>", { desc = "Deny diff" })
 
-	vim.api.nvim_create_autocmd("FileType", {
-		pattern = { "NvimTree", "neo-tree", "oil", "minifiles", "netrw", "snacks_picker_list" },
-		callback = function(args)
-			vim.keymap.set("n", "<leader>as", "<cmd>ClaudeCodeTreeAdd<cr>", {
-				buffer = args.buf,
-				desc = "Add file",
-			})
-		end,
-	})
+	-- Last Claude answer as markdown, so markview renders the LaTeX.
+	-- ponytail: newest transcript across all projects = the session you just talked to.
+	vim.keymap.set("n", "<leader>al", function()
+		local files = vim.fn.glob("~/.claude/projects/*/*.jsonl", false, true)
+		table.sort(files, function(a, b) return vim.fn.getftime(a) > vim.fn.getftime(b) end)
+		if not files[1] then return vim.notify("No Claude transcript") end
+		local entries = vim.fn.readfile(files[1])
+		local parts = {}
+		for i = #entries, 1, -1 do
+			local ok, e = pcall(vim.json.decode, entries[i])
+			if ok and e.type == "user" and type(e.message.content) == "string" then break end -- real prompt, not tool_result
+			if ok and e.type == "assistant" then
+				for j = #e.message.content, 1, -1 do
+					local c = e.message.content[j]
+					if c.type == "text" then table.insert(parts, 1, c.text) end
+				end
+			end
+		end
+		vim.cmd("vnew")
+		vim.bo.buftype, vim.bo.bufhidden = "nofile", "wipe"
+		vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(table.concat(parts, "\n\n"), "\n"))
+		vim.bo.filetype = "markdown"
+	end, { desc = "Last Claude answer (rendered)" })
+
+	Config.new_autocmd("FileType", { "minifiles", "netrw" }, function(args)
+		vim.keymap.set("n", "<leader>as", "<cmd>ClaudeCodeTreeAdd<cr>", { buf = args.buf, desc = "Add file" })
+	end, "Claude: add file from explorer")
 end)

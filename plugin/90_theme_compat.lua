@@ -2,16 +2,12 @@
 -- │ Highlight groups for any scheme │
 -- └─────────────────────────────────┘
 --
--- The active colorscheme is 'ayugloom' ('plugin/93_ui.lua'), but several parts
--- of this config still draw with highlight groups that only 'jb.nvim' defines:
+-- The active colorscheme is 'koda' ('plugin/93_ui.lua'), but parts of this
+-- config still draw with highlight groups that only 'jb.nvim' defines:
 --
--- - `jb.borders` border styles ('plugin/94_completion.lua', 'plugin/95_fzf.lua',
---   'lua/netrw.lua') name `DialogFloatBorder*` and `ToolWindowFloatBorder*` per
---   border cell.
--- - 'fzf-lua' colours LSP symbols with `JBIcon<kind>` and the 'jb.nvim' lualine
---   `nav_bar` component uses `JBIconModule`.
--- - 'plugin/92_statusline.lua' links its groups to `MiniStatusline*`, which
---   nothing defines because 'mini.statusline' is deliberately not set up.
+-- - 'jb.nvim's `enforce_float_style` dialog borders ('plugin/93_ui.lua') name
+--   `DialogFloatBorder*` per border cell.
+-- - 'fzf-lua' colours LSP symbols with `JBIcon<kind>` ('plugin/95_fzf.lua').
 --
 -- A link to an undefined group renders as `Normal`, which is how the shadowed
 -- dialog borders turn into solid blocks and symbol icons lose their colour.
@@ -34,14 +30,6 @@ local links = {
   DialogFloatBorderOuterShadowedLight = 'NonText',
   DialogNotificationFloatBorderOuter  = 'NonText',
 
-  -- Tool windows (full-height side floats, e.g. the netrw explorer) ----------
-  ToolWindowFloatBorder    = 'FloatBorder',
-  ToolWindowFloatBorderTop = 'FloatBorder',
-  ToolWindowFloatTitle     = 'FloatTitle',
-  ToolWindowFloatFooter    = 'FloatBorder',
-  ToolWindowFloatNormal    = 'NormalFloat',
-  NetrwCursorLine          = 'CursorLine',
-
   -- Breadcrumbs ('plugin/92_statusline.lua') --------------------------------
   -- 'nvim-navic' only ever *references* these; nothing defines them outside of
   -- `:colorscheme jb`.
@@ -50,16 +38,9 @@ local links = {
 
   -- Statusline --------------------------------------------------------------
   StatusBarHasUnsavedBuffers = 'DiagnosticWarn',
-  MiniStatuslineNormal       = 'StatusLine',
-  MiniStatuslineDevInfo      = 'StatusLine',
-  MiniStatuslineModeNormal   = 'Search',
-  MiniStatuslineModeInsert   = 'DiffAdd',
-  MiniStatuslineModeVisual   = 'DiffChange',
-  MiniStatuslineModeCommand  = 'DiffText',
 }
 
--- LSP symbol kinds. 'fzf-lua' asks for `JBIcon` .. kind:lower(), 'jb.nvim'
--- defines the capitalised spelling, so both are provided. 'nvim-navic' asks for
+-- LSP symbol kinds. 'fzf-lua' asks for `JBIcon` .. kind:lower(). 'nvim-navic' asks for
 -- `NavicIcons` .. kind for the status line breadcrumbs and defines none of them
 -- itself, so it is filled from the same table.
 -- stylua: ignore
@@ -86,8 +67,7 @@ local kind_links = {
 
 -- 'blink.cmp' kind icons are drawn inverted: the kind colour fills the cell of
 -- the kind column ('plugin/94_completion.lua') and the glyph is knocked out of
--- it in the menu background colour. 'ayugloom' already defines every
--- `BlinkCmpKind<kind>` that way; this keeps it so under any colour scheme.
+-- it in the menu background colour, under any colour scheme.
 -- `BlinkCmpKindUnknown` (the fallback for an item whose kind 'blink.cmp' does
 -- not recognise) is named explicitly because nothing defines it, so it is not
 -- in the highlight table to be found by the scan.
@@ -231,12 +211,9 @@ local apply = function()
 		vim.api.nvim_set_hl(0, group, { link = target, default = true })
 	end
 	for kind, target in pairs(kind_links) do
-		vim.api.nvim_set_hl(0, "JBIcon" .. kind, { link = target, default = true })
 		vim.api.nvim_set_hl(0, "JBIcon" .. kind:lower(), { link = target, default = true })
 		vim.api.nvim_set_hl(0, "NavicIcons" .. kind, { link = target, default = true })
 	end
-	-- Used by the 'jb.nvim' lualine `nav_bar` component
-	vim.api.nvim_set_hl(0, "JBIconModuleProject", { link = "Directory", default = true })
 	reverse_blink_kinds()
 	-- Hairline window splits, whatever the scheme draws them as
 	vim.api.nvim_set_hl(0, "WinSeparator", { link = "NonText" })
@@ -251,8 +228,8 @@ local apply = function()
 	apply_surfaces()
 end
 
+-- No startup call: 'plugin/93_ui.lua' runs `:colorscheme` right after this
 Config.new_autocmd("ColorScheme", nil, apply, "Fill in jb.nvim-specific highlight groups")
-apply()
 
 -- Ghostty transparency ========================================================
 -- Kitty makes every cell whose background equals its own default colour
@@ -260,8 +237,17 @@ apply()
 -- that for cells that use the *default* background, so under Ghostty every
 -- group painted with `Normal`'s background is cleared to NONE -- the same
 -- set of cells Kitty would treat as transparent. Kitty is left untouched.
-if vim.env.TERM_PROGRAM == "ghostty" then
+-- Rex behaves like Ghostty here.
+if vim.env.TERM_PROGRAM == "ghostty" or vim.env.TERM_PROGRAM == "rex" then
 	local clear_normal_bg = function()
+		-- Rex draws `StatusLine`'s tint solid where Ghostty kept it translucent
+		-- ('background-opacity-cells'), leaving a grey band behind the status
+		-- line. Floats already took their tint from it in `apply` above.
+		if vim.env.TERM_PROGRAM == "rex" then
+			local sl = vim.api.nvim_get_hl(0, { name = "StatusLine", link = false })
+			sl.bg = nil
+			vim.api.nvim_set_hl(0, "StatusLine", sl)
+		end
 		local bg = vim.api.nvim_get_hl(0, { name = "Normal" }).bg
 		if bg == nil then
 			return
@@ -274,5 +260,4 @@ if vim.env.TERM_PROGRAM == "ghostty" then
 		end
 	end
 	Config.new_autocmd("ColorScheme", nil, clear_normal_bg, "Clear Normal background under Ghostty")
-	clear_normal_bg()
 end

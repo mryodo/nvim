@@ -42,7 +42,7 @@ vim.keymap.set("n", "\\p", function()
 		end
 	end
 	vim.notify("Typst previews " .. (vim.b[buf].typst_previews and "on" or "off"))
-end, { buffer = true, desc = "Toggle math/image previews" })
+end, { buf = 0, desc = "Toggle math/image previews" })
 
 -- Compile ---------------------------------------------------------------------
 -- `\ll` writes and runs `typst compile` on this file, like VimTeX's `\ll`.
@@ -53,7 +53,7 @@ vim.keymap.set("n", "\\ll", function()
 			vim.notify(r.code == 0 and "Typst: compiled" or r.stderr, r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
 		end)
 	end)
-end, { buffer = true, desc = "Typst compile" })
+end, { buf = 0, desc = "Typst compile" })
 
 -- Live view -------------------------------------------------------------------
 -- `\lp` toggles `tinymist preview` (browser), `\lw` toggles `typst watch` and
@@ -84,7 +84,7 @@ end
 
 vim.keymap.set("n", "\\lp", function()
 	toggle("tinymist preview", { "tinymist", "preview", "--open", vim.api.nvim_buf_get_name(0) })
-end, { buffer = true, desc = "Typst live preview (tinymist)" })
+end, { buf = 0, desc = "Typst live preview (tinymist)" })
 
 vim.keymap.set("n", "\\lw", function()
 	vim.cmd.update()
@@ -97,7 +97,7 @@ vim.keymap.set("n", "\\lw", function()
 			vim.system({ "open", "-a", "Skim", (file:gsub("%.typ$", ".pdf")) })
 		end
 	end)
-end, { buffer = true, desc = "Typst watch + Skim" })
+end, { buf = 0, desc = "Typst watch + Skim" })
 
 -- `\lh` toggles `typst watch` in HTML mode: built-in server with live reload.
 vim.keymap.set("n", "\\lh", function()
@@ -110,4 +110,4 @@ vim.keymap.set("n", "\\lh", function()
 			vim.schedule(function() vim.notify("typst html: " .. url) end)
 		end
 	end)
-end, { buffer = true, desc = "Typst HTML live preview" })
+end, { buf = 0, desc = "Typst HTML live preview" })

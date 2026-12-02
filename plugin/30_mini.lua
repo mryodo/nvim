@@ -16,7 +16,7 @@ now(function()
 
 	-- Must come after `mini.basics`: it appends window-border pieces to
 	-- 'fillchars' unconditionally, so this is the last word on the option.
-	vim.o.fillchars = "eob: ,diff:━,vert:│,horiz:─,horizup:┴,horizdown:┬,vertleft:┤,vertright:├,verthoriz:┼"
+	vim.o.fillchars = "eob: ,fold: ,diff:━,vert:│,horiz:─,horizup:┴,horizdown:┬,vertleft:┤,vertright:├,verthoriz:┼"
 	-- `\l` (toggle 'list') shadows typst's `\ll`/`\lp`/`\lw`/`\lh` after 'timeoutlen'.
 	vim.keymap.del("n", "\\l")
 end)
@@ -87,7 +87,6 @@ now(function()
 	later(MiniIcons.tweak_lsp_kind)
 end)
 
-
 now(function()
 	require("mini.sessions").setup()
 end)
@@ -147,19 +146,20 @@ later(function()
 	require("mini.bufremove").setup()
 end)
 
-
-
 later(function()
 	require("mini.comment").setup()
 end)
-
 
 later(function()
 	require("mini.git").setup()
 end)
 
-
 later(function()
+	-- Rex: every animation frame is a full-screen repaint pushed through the
+	-- multiplexer, and Rex has its own smooth scrolling on top. Jump instead.
+	if Config.in_rex then
+		return
+	end
 	-- Scroll only, and short: anything longer makes the editor feel slower
 	local animate = require("mini.animate")
 	animate.setup({

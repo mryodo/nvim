@@ -60,7 +60,7 @@ function M.get(cb)
 	if vim.fn.exists("b:vimtex") == 0 then
 		return cb({})
 	end
-	local root = vim.fn.eval("b:vimtex.root")
+	local root = vim.b.vimtex.root
 	local files = vim.fn.eval("b:vimtex.get_sources({'refresh': 1})")
 	local ret, pending = {}, #files
 	if pending == 0 then

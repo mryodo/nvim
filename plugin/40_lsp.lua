@@ -16,17 +16,7 @@ now_if_args(function()
 	end
 	Config.on_packchanged("nvim-treesitter", { "update" }, ts_update, ":TSUpdate")
 
-	add({
-		"https://github.com/nvim-treesitter/nvim-treesitter",
-		"https://github.com/nvim-treesitter/nvim-treesitter-textobjects",
-	})
-
-	require("nvim-treesitter").setup({
-		highlight = {
-			enable = true,
-			additional_vim_regex_highlighting = false,
-		},
-	})
+	add({ "https://github.com/nvim-treesitter/nvim-treesitter" })
 
 	local languages = {
 		"lua",
@@ -58,9 +48,8 @@ now_if_args(function()
 		end
 	end
 	-- 'tex' is deliberately excluded: VimTeX's own syntax engine drives
-	-- highlighting there, which is what makes conceal (`\alpha` shown as α),
-	-- `vimtex#syntax#in_mathzone()` and the `` ` `` math imaps work -- none of
-	-- which survive a tree-sitter highlighter. The tree-sitter *parser* is still
+	-- highlighting there, which is what makes `vimtex#syntax#in_mathzone()` and
+	-- the `` ` `` math imaps work -- neither survives a tree-sitter highlighter. The tree-sitter *parser* is still
 	-- created on demand (by `snacks.image`, folds, `mini.ai`, ...), so only
 	-- highlighting is given up. See `:h vimtex-faq-treesitter`.
 	local vimtex_owned = { tex = true, plaintex = true }
@@ -98,22 +87,18 @@ end)
 
 -- Language servers ===========================================================
 now_if_args(function()
-	add({ "https://github.com/neovim/nvim-lspconfig" })
+	-- Mason first: some servers (e.g. 'mdx_analyzer') only live in its bin dir,
+	-- which must be on PATH before `vim.lsp.enable` checks their `cmd`.
+	add({ "https://github.com/neovim/nvim-lspconfig", "https://github.com/mason-org/mason.nvim" })
+	require("mason").setup()
 
-	-- LaTeX/BibTeX formatter and linter. Not shipped by 'nvim-lspconfig', so the
-	-- full client config is spelled out here.
-	vim.lsp.config.badness = {
-		cmd = { "badness", "lsp" },
-		filetypes = { "tex", "plaintex", "bib" },
-		root_markers = { "badness.toml", ".git" },
+	-- LaTeX/BibTeX formatter and linter (base config ships with 'nvim-lspconfig')
+	vim.lsp.config("badness", {
 		init_options = { lineWidth = 1000, indentWidth = 2, wrap = "sentence" },
-	}
+	})
 
 	-- Julia. `jetls` reports references through a client-side command.
 	vim.lsp.config("jetls", {
-		cmd = { "jetls", "serve" },
-		filetypes = { "julia" },
-		root_markers = { "Project.toml" },
 		commands = {
 			["editor.action.showReferences"] = function(command, ctx)
 				local client = assert(vim.lsp.get_client_by_id(ctx.client_id))
@@ -129,35 +114,6 @@ now_if_args(function()
 		},
 	})
 
-	vim.lsp.config("tsserver", {
-		cmd = { "typescript-language-server", "--stdio" },
-		filetypes = { "typescript", "typescriptreact" },
-		root_markers = { "package.json", "tsconfig.json", ".git" },
-	})
-
-	-- Resolve the project's TypeScript per workspace, not once at startup.
-	-- `params` is already built from `init_options` here, so it is edited directly.
-	local project_tsdk = function(params, config)
-		local root = config.root_dir or vim.fn.getcwd()
-		params.initializationOptions = vim.tbl_deep_extend("force", params.initializationOptions or {}, {
-			typescript = { tsdk = root .. "/node_modules/typescript/lib" },
-		})
-	end
-
-	vim.lsp.config("astro", {
-		cmd = { "astro-ls", "--stdio" },
-		filetypes = { "astro" },
-		root_markers = { "package.json", "tsconfig.json", "jsconfig.json", ".git" },
-		before_init = project_tsdk,
-	})
-
-	vim.lsp.config("mdx_analyzer", { before_init = project_tsdk })
-
-	-- Not enabled below, kept so that re-enabling is a one-line change.
-	vim.lsp.config("ltex", {
-		settings = { ltex = { checkFrequency = "save" } },
-	})
-
 	vim.lsp.enable({
 		"astro",
 		"badness",
@@ -168,41 +124,42 @@ now_if_args(function()
 		"sourcekit",
 		"taplo",
 		"tinymist",
-		"tsserver",
+		"tsc", -- TypeScript 7 native `tsc --lsp`; its lspconfig defaults enable inlay hints
 		"yamlls",
 	})
 
+	-- Inlay hints (inferred types, parameter names) on by default where they
+	-- carry the most information; `\H` toggles them per buffer.
+	local hint_fts = { julia = true, typescript = true, typescriptreact = true, javascript = true }
+	Config.new_autocmd("LspAttach", nil, function(ev)
+		if hint_fts[vim.bo[ev.buf].filetype] then
+			vim.lsp.inlay_hint.enable(true, { bufnr = ev.buf })
+		end
+	end, "Enable inlay hints for typed languages")
+
+	-- Renaming an opening tag renames its closing tag too, for servers that
+	-- offer it ('astro', 'html'). 'nvim-ts-autotag' still does the auto-closing.
+	vim.lsp.linked_editing_range.enable(true)
+
 	-- Off by default (configured in 'after/lsp/harper_ls.lua'): spell/grammar
 	-- checking on every keystroke is noisy enough to want opt-in rather than
-	-- opt-out. `:HarperToggle` starts it on demand.
-	--
-	-- `vim.lsp.enable(name, false)` stops future autostart, but leaves any
-	-- already-running client attached, so that client is stopped explicitly too.
+	-- opt-out. `:HarperToggle` starts it on demand; disabling also stops
+	-- running clients, enabling also attaches to already-open buffers.
 	vim.api.nvim_create_user_command("HarperToggle", function()
-		local running = vim.lsp.get_clients({ name = "harper_ls" })
-		if #running > 0 then
-			vim.lsp.enable("harper_ls", false)
-			for _, client in ipairs(running) do
-				client:stop()
-			end
-			vim.notify("harper-ls disabled")
-		else
-			vim.lsp.enable("harper_ls", true)
-			if vim.tbl_contains(vim.lsp.config.harper_ls.filetypes, vim.bo.filetype) then
-				vim.lsp.start(vim.lsp.config.harper_ls)
-			end
-			vim.notify("harper-ls enabled")
-		end
+		local on = not vim.lsp.is_enabled("harper_ls")
+		vim.lsp.enable("harper_ls", on)
+		vim.notify("harper-ls " .. (on and "enabled" or "disabled"))
 	end, { desc = "Toggle harper-ls spell/grammar checking" })
 end)
 
--- Diagnostics display ========================================================
+-- Inlay hints and lenses ======================================================
 later(function()
-	-- Faint parameter/type hints inline, for every server that offers them.
-	-- Off by default; `\H` toggles.
+	-- Faint parameter/type hints inline. On for Julia/TS (see `LspAttach`
+	-- above), off elsewhere; `\H` toggles for the current buffer.
 	vim.keymap.set("n", "\\H", function()
-		vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled())
-	end, { desc = "Toggle inlay hints" })
+		local buf = { bufnr = 0 }
+		vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled(buf), buf)
+	end, { desc = "Toggle inlay hints (buffer)" })
 
 	-- Reference counts and similar lenses above definitions, for servers
 	-- that offer them; `<Leader>ll` runs the one under the cursor.
@@ -210,23 +167,13 @@ later(function()
 	vim.keymap.set("n", "\\L", function()
 		vim.lsp.codelens.enable(not vim.lsp.codelens.is_enabled())
 	end, { desc = "Toggle code lenses" })
-
-	add({ "https://github.com/rachartier/tiny-inline-diagnostic.nvim" })
-	require("tiny-inline-diagnostic").setup({
-		preset = "modern",
-		-- Pills on the shared float tint ('plugin/90_theme_compat.lua')
-		hi = { background = "NormalFloat" },
-		options = {
-			show_source = { enabled = true },
-			add_messages = { display_count = true },
-			multilines = { enabled = true },
-		},
-	})
 end)
 
 -- Formatting =================================================================
 later(function()
 	add({ "https://github.com/stevearc/conform.nvim" })
+	-- The prettierd daemon skips Node's cold start on every save
+	local prettier = { "prettierd", "prettier", stop_after_first = true }
 	require("conform").setup({
 		default_format_opts = {
 			-- Allow formatting from LSP server if no dedicated formatter is available
@@ -237,33 +184,25 @@ later(function()
 			if vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat then
 				return
 			end
-			return { timeout_ms = 50000, lsp_format = "fallback" }
+			-- 'runic' (Julia) has a slow cold start
+			return { timeout_ms = vim.bo[bufnr].filetype == "julia" and 10000 or 3000 }
 		end,
-		formatters = {
-			-- Not used by default: `tex` is formatted by the `badness` language
-			-- server above. Add `tex = { "badness" }` below to use the CLI instead.
-			badness = {
-				command = "badness",
-				args = { "format", "--wrap=semantic", "--stdin-filepath", "$FILENAME", "-" },
-				stdin = true,
-			},
-		},
 		-- Map of filetype to formatters. Filetypes absent here fall back to the
 		-- attached language server (see `default_format_opts`), which is how
 		-- `tex` is formatted.
 		formatters_by_ft = {
-			astro = { "prettier" },
-			css = { "prettier" },
-			html = { "prettier" },
-			javascript = { "prettier" },
+			astro = prettier,
+			css = prettier,
+			html = prettier,
+			javascript = prettier,
 			julia = { "runic" },
 			lua = { "stylua" },
-			markdown = { "prettierd" },
-			mdx = { "prettier" },
+			markdown = prettier,
+			mdx = prettier,
 			toml = { "taplo" },
-			typescript = { "prettier" },
-			typescriptreact = { "prettier" },
-			yaml = { "prettier" },
+			typescript = prettier,
+			typescriptreact = prettier,
+			yaml = prettier,
 		},
 	})
 
@@ -280,12 +219,4 @@ later(function()
 		vim.b.disable_autoformat = false
 		vim.g.disable_autoformat = false
 	end, { desc = "Re-enable autoformat-on-save" })
-end)
-
--- Server/tool installer ======================================================
-later(function()
-	add({ "https://github.com/mason-org/mason.nvim" })
-	add({ "https://github.com/mason-org/mason-lspconfig.nvim" })
-	require("mason").setup()
-	require("mason-lspconfig").setup()
 end)

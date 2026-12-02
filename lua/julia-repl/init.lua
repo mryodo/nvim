@@ -71,10 +71,6 @@ local function notify(msg, level)
 	vim.notify("[julia-slime] " .. msg, level or vim.log.levels.INFO)
 end
 
-local function merge_config(defaults, opts)
-	return vim.tbl_deep_extend("force", defaults, opts or {})
-end
-
 local function current_cwd()
 	if type(config.cwd) == "function" then
 		return config.cwd()
@@ -82,16 +78,17 @@ local function current_cwd()
 	return config.cwd
 end
 
-local function system(cmd)
-	local out = vim.fn.system(cmd)
-	local code = vim.v.shell_error
-
-	if code ~= 0 then
-		notify("Command failed:\n" .. table.concat(cmd, " ") .. "\n\nOutput:\n" .. tostring(out), vim.log.levels.ERROR)
-		return nil
+local function system(cmd, quiet)
+	local ok, r = pcall(function()
+		return vim.system(cmd, { text = true }):wait()
+	end)
+	if ok and r.code == 0 then
+		return r.stdout
 	end
-
-	return out
+	if not quiet then
+		local out = ok and (r.stderr ~= "" and r.stderr or r.stdout) or r
+		notify("Command failed:\n" .. table.concat(cmd, " ") .. "\n\nOutput:\n" .. tostring(out), vim.log.levels.ERROR)
+	end
 end
 
 local function kitty_remote_cmd(args)
@@ -118,46 +115,14 @@ local function configure_vim_slime()
 
 	state.listen_on = config.listen_on
 
-	local kitty_window = tostring(state.kitty_window)
-	local listen_on = tostring(state.listen_on)
-
-	-- Environment variables useful for goerz/vim-slime and debugging.
-	vim.env.LISTEN_ON = listen_on
-	vim.env.KITTY_LISTEN_ON = listen_on
-	vim.env.KITTY_WINDOW = kitty_window
-	vim.env.KITTY_WINDOW_ID = kitty_window
-
-	vim.g.slime_target = "kitty"
-	vim.g.slime_dont_ask_default = 1
-	vim.g.slime_no_mappings = 1
-
-	-- Keep this disabled for Julia unless you explicitly want to test it.
-	vim.g.slime_bracketed_paste = 1
-
-	-- Standard vim-slime Kitty config.
-	-- Different vim-slime forks have used slightly different names,
-	-- so we provide both canonical and convenience names.
-	local slime_config = {
-		socket_name = listen_on,
-		window_id = kitty_window,
-
-		-- Extra aliases; harmless if ignored.
-		listen_on = listen_on,
-		kitty_window = kitty_window,
-		kitty_window_id = kitty_window,
-	}
-
+	-- vim-slime's kitty target reads only `window_id` and `listen_on`. Global
+	-- slime options (target, no-ask, mappings) live in plugin/62_repl.lua.
+	local slime_config = { listen_on = tostring(state.listen_on), window_id = tostring(state.kitty_window) }
 	vim.g.slime_default_config = slime_config
-
-	-- Important: make config buffer-local so vim-slime does not ask.
+	-- Buffer-local so vim-slime does not ask, and so bracketed paste (which the
+	-- Julia REPL wants for multi-line input) doesn't leak into quarto/python.
 	vim.b.slime_config = slime_config
-
-	-- notify(
-	--   "Configured vim-slime: LISTEN_ON="
-	--   .. listen_on
-	--   .. ", KITTY_WINDOW="
-	--   .. kitty_window
-	-- )
+	vim.b.slime_bracketed_paste = 1
 end
 
 local function first_nonblank_col(line)
@@ -209,14 +174,6 @@ local function next_line_after_node(node)
 	return end_row + 2
 end
 
-local function json_decode(str)
-	if vim.json and vim.json.decode then
-		return vim.json.decode(str)
-	end
-
-	return vim.fn.json_decode(str)
-end
-
 local function kitty_ls()
 	local out = system(kitty_remote_cmd({ "ls" }))
 
@@ -224,7 +181,7 @@ local function kitty_ls()
 		return nil
 	end
 
-	local ok, decoded = pcall(json_decode, out)
+	local ok, decoded = pcall(vim.json.decode, out)
 
 	if not ok then
 		notify("Could not decode `kitty @ ls` JSON:\n" .. tostring(decoded), vim.log.levels.ERROR)
@@ -363,6 +320,11 @@ function M.open()
 end
 
 local function ensure_open()
+	-- The kitty window may have been closed since the last send.
+	if state.opened and not system(kitty_remote_cmd({ "ls", "--match", "id:" .. state.kitty_window }), true) then
+		state.opened = false
+	end
+
 	if not state.opened and config.open_on_send then
 		M.open()
 	end
@@ -390,28 +352,9 @@ local function slime_send(text)
 		text = text .. "\n"
 	end
 
-	-- Make sure vim-slime runtime files are available.
-	-- This is harmless if they are already loaded.
-	pcall(vim.cmd, "runtime plugin/slime.vim")
-	pcall(vim.cmd, "runtime autoload/slime.vim")
-
-	-- Do NOT guard this with exists("*slime#send").
-	-- slime#send is an autoload function; exists() can lie before loading.
-	local ok, err = pcall(function()
-		vim.fn["slime#send"](text)
-	end)
-
+	local ok, err = pcall(vim.fn["slime#send"], text)
 	if not ok then
-		notify(
-			"Could not call vim-slime slime#send().\n\n"
-				.. "Error:\n"
-				.. tostring(err)
-				.. "\n\n"
-				.. "Runtime check:\n"
-				.. "autoload/slime.vim = "
-				.. tostring(vim.fn.globpath(vim.o.runtimepath, "autoload/slime.vim")),
-			vim.log.levels.ERROR
-		)
+		notify("vim-slime slime#send() failed:\n" .. tostring(err), vim.log.levels.ERROR)
 	end
 end
 
@@ -429,60 +372,17 @@ function M.send_range(line1, line2)
 	slime_send(table.concat(lines, "\n"))
 end
 
-local function get_visual_selection()
-	local bufnr = vim.api.nvim_get_current_buf()
-
-	local start_pos = vim.fn.getpos("'<")
-	local end_pos = vim.fn.getpos("'>")
-
-	local start_line = start_pos[2]
-	local start_col = start_pos[3]
-	local end_line = end_pos[2]
-	local end_col = end_pos[3]
-
-	if start_line > end_line or start_line == end_line and start_col > end_col then
-		start_line, end_line = end_line, start_line
-		start_col, end_col = end_col, start_col
-	end
-
-	local lines = vim.api.nvim_buf_get_lines(bufnr, start_line - 1, end_line, false)
-
-	if #lines == 0 then
-		return ""
-	end
-
-	local mode = vim.fn.visualmode()
-
-	-- Linewise visual mode.
-	if mode == "V" then
-		return table.concat(lines, "\n")
-	end
-
-	-- Blockwise visual mode.
-	if mode == "\022" then
-		local selected = {}
-
-		for _, line in ipairs(lines) do
-			table.insert(selected, string.sub(line, start_col, end_col))
-		end
-
-		return table.concat(selected, "\n")
-	end
-
-	-- Characterwise visual mode.
-	if #lines == 1 then
-		lines[1] = string.sub(lines[1], start_col, end_col)
-	else
-		lines[1] = string.sub(lines[1], start_col)
-		lines[#lines] = string.sub(lines[#lines], 1, end_col)
-	end
-
-	return table.concat(lines, "\n")
+-- Leave Visual mode (after reading the selection) so follow-up cursor moves
+-- don't extend it.
+local function exit_visual()
+	vim.cmd("normal! \27")
 end
 
+-- Call from Visual mode: '< and '> are only updated after leaving it.
 function M.send_visual()
-	local text = get_visual_selection()
-	slime_send(text)
+	local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = vim.fn.mode() })
+	exit_visual()
+	slime_send(table.concat(lines, "\n"))
 end
 
 function M.send_buffer()
@@ -567,10 +467,6 @@ local function node_text(bufnr, node)
 	return table.concat(lines, "\n")
 end
 
-local function is_rootish_type(t)
-	return t == "source_file" or t == "program" or t == "translation_unit"
-end
-
 local function find_nearest_matching_ancestor(node, root, patterns)
 	local n = node
 
@@ -598,100 +494,6 @@ local function find_outermost_matching_ancestor(node, root, patterns)
 	end
 
 	return result
-end
-
-local function choose_enclosing_node(node, root)
-	if not node then
-		return nil
-	end
-
-	if config.enclosing.include_module then
-		local module_node = find_nearest_matching_ancestor(node, root, config.enclosing.module_patterns)
-
-		if module_node then
-			return module_node
-		end
-	end
-
-	-- Important behavior:
-	-- If cursor is inside:
-	--
-	--   function f()
-	--       for i in xs
-	--           cursor_here
-	--       end
-	--   end
-	--
-	-- this returns the function, not the for-loop.
-	local hard_node = find_nearest_matching_ancestor(node, root, config.enclosing.hard_patterns)
-
-	if hard_node then
-		return hard_node
-	end
-
-	-- Outside functions, choose the outermost surrounding control-flow block.
-	local scope_node = find_outermost_matching_ancestor(node, root, config.enclosing.scope_patterns)
-
-	if scope_node then
-		return scope_node
-	end
-
-	-- Fallback: send the top-level expression/statement containing the cursor.
-	local n = node
-
-	while n and n ~= root do
-		local p = n:parent()
-
-		if not p then
-			break
-		end
-
-		local pt = p:type()
-
-		if p == root or is_rootish_type(pt) or pt == "block" then
-			return n
-		end
-
-		n = p
-	end
-
-	return node
-end
-
-function M.enclosing_text_at_cursor()
-	local bufnr = vim.api.nvim_get_current_buf()
-	local node, root = get_node_at_cursor(bufnr)
-
-	if not node or not root then
-		return vim.api.nvim_get_current_line()
-	end
-
-	local target = choose_enclosing_node(node, root)
-
-	if not target then
-		return vim.api.nvim_get_current_line()
-	end
-
-	return node_text(bufnr, target)
-end
-
-function M.enclosing_text_for_range(line1, line2)
-	local bufnr = vim.api.nvim_get_current_buf()
-	local node, root = get_node_for_line_range(bufnr, line1, line2)
-
-	if not node or not root then
-		local lines = vim.api.nvim_buf_get_lines(bufnr, line1 - 1, line2, false)
-		return table.concat(lines, "\n")
-	end
-
-	local target = choose_enclosing_node(node, root)
-
-	if not target then
-		local lines = vim.api.nvim_buf_get_lines(bufnr, line1 - 1, line2, false)
-		return table.concat(lines, "\n")
-	end
-
-	return node_text(bufnr, target)
 end
 
 local function choose_executable_node(node, root)
@@ -737,60 +539,75 @@ local function choose_executable_node(node, root)
 	return nil
 end
 
-function M.executable_chunk_at_cursor_or_line()
-	local bufnr = vim.api.nvim_get_current_buf()
-	local current_line_number = vim.fn.line(".")
-	local node, root = get_node_at_cursor(bufnr)
-
-	if node and root then
-		local target = choose_executable_node(node, root)
-
-		if target then
-			return node_text(bufnr, target), next_line_after_node(target)
-		end
+-- Like `choose_executable_node`, but falls back to the top-level
+-- expression/statement containing the cursor instead of returning nil.
+local function choose_enclosing_node(node, root)
+	local target = choose_executable_node(node, root)
+	if target or not node then
+		return target
 	end
 
-	-- Fallback: send current line and move to the next line.
-	return vim.api.nvim_get_current_line(), current_line_number + 1
+	-- Fallback: send the top-level expression/statement containing the cursor.
+	local n = node
+
+	while n and n ~= root do
+		local p = n:parent()
+
+		if not p then
+			break
+		end
+
+		local pt = p:type()
+
+		if p == root or pt == "source_file" or pt == "block" then
+			return n
+		end
+
+		n = p
+	end
+
+	return node
 end
 
-function M.executable_chunk_for_range_or_selection(line1, line2)
+-- Text of the node `pick(node, root)` chooses for the cursor (no range) or
+-- for `line1..line2`, plus the line to move to afterwards. Falls back to the
+-- current line / the raw range when there is no tree or `pick` returns nil.
+local function chunk(pick, line1, line2)
 	local bufnr = vim.api.nvim_get_current_buf()
-	local node, root = get_node_for_line_range(bufnr, line1, line2)
-
-	if node and root then
-		local target = choose_executable_node(node, root)
-
-		if target then
-			return node_text(bufnr, target), next_line_after_node(target)
-		end
+	local node, root
+	if line1 then
+		node, root = get_node_for_line_range(bufnr, line1, line2)
+	else
+		node, root = get_node_at_cursor(bufnr)
 	end
-
-	-- Fallback: send selected line range and move after the selection.
-	local lines = vim.api.nvim_buf_get_lines(bufnr, line1 - 1, line2, false)
-	return table.concat(lines, "\n"), line2 + 1
+	local target = node and root and pick(node, root)
+	if target then
+		return node_text(bufnr, target), next_line_after_node(target)
+	end
+	if not line1 then
+		return vim.api.nvim_get_current_line(), vim.fn.line(".") + 1
+	end
+	return table.concat(vim.api.nvim_buf_get_lines(bufnr, line1 - 1, line2, false), "\n"), line2 + 1
 end
 
 function M.send_executable_or_line()
-	local text, next_line = M.executable_chunk_at_cursor_or_line()
+	local text, next_line = chunk(choose_executable_node)
 	slime_send(text)
 	move_cursor_to_line(next_line)
 end
 
 function M.send_executable_range(line1, line2)
-	local text, next_line = M.executable_chunk_for_range_or_selection(line1, line2)
+	local text, next_line = chunk(choose_executable_node, line1, line2)
 	slime_send(text)
 	move_cursor_to_line(next_line)
 end
 
 function M.send_enclosing()
-	local text = M.enclosing_text_at_cursor()
-	slime_send(text)
+	slime_send((chunk(choose_enclosing_node)))
 end
 
 function M.send_enclosing_range(line1, line2)
-	local text = M.enclosing_text_for_range(line1, line2)
-	slime_send(text)
+	slime_send((chunk(choose_enclosing_node, line1, line2)))
 end
 
 function M.status()
@@ -805,10 +622,7 @@ function M.status()
 end
 
 function M.setup(opts)
-	config = merge_config(config, opts or {})
-
-	vim.g.slime_target = "kitty"
-	vim.g.slime_dont_ask_default = 1
+	config = vim.tbl_deep_extend("force", config, opts or {})
 
 	vim.api.nvim_create_user_command("JuliaSlimeOpen", function()
 		M.open()
@@ -858,7 +672,7 @@ function M.setup(opts)
 		-- Buffer-local: global maps would hijack `<CR>` in every other buffer.
 		local function set_keymaps(args)
 			local function map(mode, lhs, rhs, opts)
-				opts.buffer = args.buf
+				opts.buf = args.buf
 				vim.keymap.set(mode, lhs, rhs, opts)
 			end
 
@@ -875,9 +689,7 @@ function M.setup(opts)
 			end
 
 			if km.visual then
-				map("x", km.visual, function()
-					M.send_visual()
-				end, {
+				map("x", km.visual, M.send_visual, {
 					desc = "Send visual selection to Julia via vim-slime",
 				})
 			end
@@ -888,9 +700,9 @@ function M.setup(opts)
 				})
 
 				map("x", km.enclosing, function()
-					local start_line = vim.fn.line("'<")
-					local end_line = vim.fn.line("'>")
-					M.send_enclosing_range(start_line, end_line)
+					local a, b = vim.fn.line("v"), vim.fn.line(".")
+					exit_visual()
+					M.send_enclosing_range(math.min(a, b), math.max(a, b))
 				end, {
 					desc = "Send enclosing Julia block/function around selection via vim-slime",
 				})
@@ -918,6 +730,7 @@ function M.setup(opts)
 						start_line, end_line = end_line, start_line
 					end
 
+					exit_visual()
 					M.send_executable_range(start_line, end_line)
 				end, {
 					desc = "Send enclosing Julia executable block for visual range",
@@ -925,7 +738,11 @@ function M.setup(opts)
 				})
 			end
 		end
-		vim.api.nvim_create_autocmd("FileType", { pattern = "julia", callback = set_keymaps })
+		vim.api.nvim_create_autocmd("FileType", {
+			group = vim.api.nvim_create_augroup("julia-repl", { clear = true }),
+			pattern = "julia",
+			callback = set_keymaps,
+		})
 		if vim.bo.filetype == "julia" then
 			set_keymaps({ buf = vim.api.nvim_get_current_buf() })
 		end

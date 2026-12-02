@@ -1,6 +1,6 @@
--- ┌────────────────────────┐
--- │ Statusline and linting │
--- └────────────────────────┘
+-- ┌────────────┐
+-- │ Statusline │
+-- └────────────┘
 --
 -- 'lualine.nvim' owns 'statusline' (globally, via `globalstatus`).
 -- 'mini.statusline' is deliberately not set up. There is no buffer line.
@@ -10,23 +10,10 @@
 -- - the winbar at the top of every window names its file, the 'nvim-navic'
 --   symbol path the cursor is inside, and its diffstat against the git index,
 -- - the status line carries the session's own state: mode, branch,
---   diagnostics, linters, LSP progress, search, clock.
+--   diagnostics, LSP progress, search, clock.
 
 local add = vim.pack.add
 local later = Config.later
-
--- Linting ====================================================================
--- Prose linting for LaTeX. The statusline shows currently running linters.
-later(function()
-	add({ "https://github.com/mfussenegger/nvim-lint" })
-	local lint = require("lint")
-	lint.linters_by_ft = { tex = { "vale" } }
-	lint.linters.vale.args = {
-		"--config=" .. vim.fn.expand("~/.config/vale/.vale.ini"),
-		"--output=line",
-		"--",
-	}
-end)
 
 -- Breadcrumbs ================================================================
 -- Feeds the `navic` lualine component below.
@@ -38,12 +25,8 @@ later(function()
 	add({ "https://github.com/SmiteshP/nvim-navic" })
 	local navic = require("nvim-navic")
 
-	-- `nixd` returns `{anonymous}` as the name of an Array kind; shorten it and
-	-- elide the middle of any other over-long symbol name.
+	-- Elide the middle of over-long symbol names
 	local format_text = function(text)
-		if text == "{anonymous}" then
-			return "{a}"
-		end
 		local len, goal_len = #text, 30
 		if len <= goal_len then
 			return text
@@ -77,10 +60,9 @@ later(function()
 		highlight = true,
 		separator = " › ",
 		color_correction = "dynamic",
-		lsp = {
-			auto_attach = true,
-			preference = { "phpactor", "nixd" },
-		},
+		-- Otter's proxy server ('plugin/62_repl.lua') also offers symbols for
+		-- markdown; the breadcrumbs should come from 'marksman'.
+		lsp = { auto_attach = true, preference = { "marksman" } },
 		format_text = format_text,
 		icons = vim.tbl_map(function(icon)
 			return icon ~= "" and icon .. " " or ""
@@ -93,7 +75,7 @@ later(function()
 	-- the autocommand never fires for the buffer that is already open. Attach to
 	-- whatever is running before leaving it to the autocommand.
 	for _, client in ipairs(vim.lsp.get_clients()) do
-		if client.server_capabilities.documentSymbolProvider then
+		if client:supports_method("textDocument/documentSymbol") then
 			for buf in pairs(client.attached_buffers or {}) do
 				if vim.api.nvim_buf_is_valid(buf) then
 					navic.attach(client, buf)
@@ -106,9 +88,8 @@ end)
 -- Statusline =================================================================
 later(function()
 	add({ "https://github.com/nvim-lualine/lualine.nvim" })
-	add({ "https://github.com/arkav/lualine-lsp-progress" })
 
-	local excluded_filetypes = { qf = true, help = true, NvimTree = true, fzf = true, netrw = true }
+	local excluded_filetypes = { qf = true, help = true, fzf = true, netrw = true }
 
 	local function should_track_buffer(buffer)
 		-- Skip non-listed, non-loaded and non-modifiable buffers
@@ -165,12 +146,6 @@ later(function()
 		return modified_cache.count > 0 and "󰽃" or ""
 	end
 
-	local function running_linters()
-		local linters = vim.tbl_map(function(linter)
-			return " " .. linter
-		end, require("lint").get_running())
-		return #linters > 0 and table.concat(linters, " ") or ""
-	end
 
 	-- stylua: ignore
 	local mode_icons = {
@@ -189,8 +164,7 @@ later(function()
 	--- renders something sane) is used when the group is unset or the running
 	--- Neovim has no GUI colours (`notermguicolors`).
 	local function hl_color(name, attr, fallback)
-		local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
-		local value = ok and hl[attr]
+		local value = vim.api.nvim_get_hl(0, { name = name, link = false })[attr]
 		return value and string.format("#%06x", value) or fallback
 	end
 
@@ -225,13 +199,19 @@ later(function()
 		-- foreground, dimmed to grey in Normal mode. Everything else on the
 		-- line sits on the editor background.
 		-- stylua: ignore
-		mode_colors.n = palette.fg;        mode_colors.i = palette.green
-		mode_colors.v = palette.orange;    mode_colors.V = palette.orange
+		mode_colors.n = palette.fg
+		mode_colors.i = palette.green
+		mode_colors.v = palette.orange
+		mode_colors.V = palette.orange
 		mode_colors["\22"] = palette.orange
-		mode_colors.c = palette.blue;      mode_colors["!"] = palette.blue
-		mode_colors.s = palette.purple;    mode_colors.S = palette.purple
-		mode_colors["\19"] = palette.purple; mode_colors.t = palette.purple
-		mode_colors.R = palette.red;       mode_colors.r = palette.red
+		mode_colors.c = palette.blue
+		mode_colors["!"] = palette.blue
+		mode_colors.s = palette.purple
+		mode_colors.S = palette.purple
+		mode_colors["\19"] = palette.purple
+		mode_colors.t = palette.purple
+		mode_colors.R = palette.red
+		mode_colors.r = palette.red
 
 		pcall(function()
 			require("lualine").refresh()
@@ -262,15 +242,6 @@ later(function()
 		return { fg = color == palette.fg and palette.dark_gray or color }
 	end
 
-	--- Attached language servers, after the codicon "server" glyph
-	local function lsp_clients()
-		local names = {}
-		for _, client in ipairs(vim.lsp.get_clients({ bufnr = 0 })) do
-			table.insert(names, client.name)
-		end
-		return #names > 0 and ("\u{eb50} " .. table.concat(names, " ")) or ""
-	end
-
 	-- The glyphs the diagnostic signs used before they became line numbers
 	-- Coloured icon, faint count: the count follows the symbol in the
 	-- component's output, so the symbol ends by switching to `FaintText`
@@ -280,6 +251,18 @@ later(function()
 		info = "%#DiagnosticInfo#\u{f02fd} %#FaintText#",
 		hint = "%#DiagnosticHint#\u{f0336} %#FaintText#",
 	}
+
+	-- 'showmode' is off and 'cmdheight' is 0, so nothing else says `q` started
+	-- recording. `RecordingLeave` fires while the register is still set, hence
+	-- the scheduled refresh.
+	local function recording()
+		local reg = vim.fn.reg_recording()
+		return reg ~= "" and "● @" .. reg or ""
+	end
+	local refresh = vim.schedule_wrap(function()
+		require("lualine").refresh({ place = { "statusline" } })
+	end)
+	Config.new_autocmd({ "RecordingEnter", "RecordingLeave" }, nil, refresh, "Show macro recording")
 
 	local function clock()
 		return "  " .. os.date("%H:%M") .. " "
@@ -307,8 +290,15 @@ later(function()
 			-- i.e. on every keystroke in Insert mode. Nothing here needs that.
 			refresh = {
 				events = {
-					"WinEnter", "BufEnter", "BufWritePost", "SessionLoadPost", "FileChangedShellPost",
-					"VimResized", "Filetype", "CursorMoved", "ModeChanged",
+					"WinEnter",
+					"BufEnter",
+					"BufWritePost",
+					"SessionLoadPost",
+					"FileChangedShellPost",
+					"VimResized",
+					"Filetype",
+					"CursorMoved",
+					"ModeChanged",
 				},
 			},
 		},
@@ -331,6 +321,9 @@ later(function()
 					color = primary,
 					padding = { left = 0, right = 1 },
 				},
+				{ recording, color = "DiagnosticWarn", padding = { left = 0, right = 1 } },
+				-- Pending keys of an unfinished command ('showcmdloc')
+				{ "%S", color = secondary, padding = { left = 0, right = 1 } },
 			},
 			-- Right: what the session is busy with, then the clock as the closing
 			-- block -- the mirror of the mode block on the left.
@@ -344,26 +337,19 @@ later(function()
 					padding = { left = 0, right = 1 },
 				},
 				{
-					"lsp_progress",
-					color = secondary,
-					-- Spinner and percentage only: the server name is already
-					-- listed right next to it
-					display_components = { "spinner", { "percentage" } },
-					-- The component already writes its percentage sign as `%%`,
-					-- which the escape below would double into a literal `%%`.
-					separators = { percentage = { pre = "", post = "% " } },
-					fmt = function(str)
-						-- Should fix "E539: Illegal character <,>" error
-						return require("lualine.utils.utils").stl_escape(str)
-					end,
-				},
-				{
 					unsaved_indicator,
 					color = "StatusBarHasUnsavedBuffers",
 					padding = { left = 0, right = 1 },
 				},
 				{ "searchcount", color = secondary, padding = { left = 0, right = 1 } },
-				{ lsp_clients, color = "Comment", padding = { left = 0, right = 1 } },
+				-- Attached servers, with a spinner while one reports progress
+				{
+					"lsp_status",
+					icon = "\u{eb50}",
+					symbols = { done = "" },
+					color = "Comment",
+					padding = { left = 0, right = 1 },
+				},
 				{ clock, color = primary, padding = { left = 0, right = 0 } },
 			},
 			lualine_y = {},
@@ -468,10 +454,13 @@ later(function()
 	Config.new_autocmd({ "BufWinEnter", "WinNew", "BufFilePost", "FileType" }, nil, set_winbar, "Set winbar")
 
 	-- The winbar is not re-evaluated on cursor moves by itself; 'nvim-navic'
-	-- has updated its context by now (its autocommand was created first)
-	local redraw = function()
+	-- has updated its context by now (its autocommand was created first).
+	-- Scheduled, not immediate: `CursorMoved` fires before `WinScrolled`, so an
+	-- immediate redraw would paint a `<C-d>` destination before 'mini.animate'
+	-- rewinds the view to animate there -- a visible jump-ahead-then-back.
+	local redraw = vim.schedule_wrap(function()
 		vim.cmd.redrawstatus()
-	end
+	end)
 	Config.new_autocmd("CursorMoved", nil, redraw, "Refresh winbar breadcrumb")
 	Config.new_autocmd("User", "GitSignsUpdate", redraw, "Refresh winbar diffstat")
 end)

@@ -24,6 +24,9 @@ later(function()
 	require("markview").setup({
 		-- Also render 'nofile' markdown: LSP hover and signature help windows
 		preview = { ignore_buftypes = {} },
+		-- snacks.image draws the math (94_completion.lua); markview's Unicode
+		-- version would print beside the image
+		latex = { enable = false },
 		markdown_inline = {
 			checkboxes = {
 				enable = false,
@@ -32,8 +35,8 @@ later(function()
 		markdown = {
 
 			headings = presets.headings.glow,
-			block_quotes = presets.obsidian,
-			tables = presets.none,
+			block_quotes = presets.block_quotes.obsidian,
+			tables = presets.tables.none,
 
 			list_items = {
 				indent_size = 3,
@@ -60,12 +63,10 @@ later(function()
 					return os.date("%m/%d/%y", tomorrow)
 				end,
 			},
+			-- Replaces the default @priority entry (entries aren't merged); @p still parses.
 			priority = {
-				alias = "p",
-			},
-			p = {
-				label = "priority",
-				key = { "<leader>TP" },
+				aliases = { "p" },
+				key = "<leader>TP",
 				get_value = function()
 					return "■"
 				end,
@@ -131,22 +132,23 @@ later(function()
 	})
 
 	vim.keymap.set("n", "<leader>Tp", function()
-		require("checkmate").select_metadata_value({ key = "p" })
-	end, { desc = "Cycle priority" })
+		require("checkmate").select_metadata_value()
+	end, { desc = "Pick value of tag under cursor" })
 	vim.keymap.set("n", "<leader>TG", "<Cmd>CheckMateIncompleteTodos<CR>", { desc = "Pick incomplete TODOs" })
 
 	vim.api.nvim_create_user_command("CheckMateIncompleteTodos", function()
 		local picker = require("checkmate.picker")
-		local todos = require("checkmate").get_todos()
-		local incomplete = vim.tbl_filter(function(todo)
-			return todo.text:match("- ○") -- only unchecked
-		end, todos)
+		local incomplete = require("checkmate").get_todos({ filter = { states = { "unchecked" } } })
 		picker.pick(picker.map_items(incomplete, "text"), { method = "pick_todo" })
 		return true
 	end, { desc = "Pick incomplete checkmate TODOs" })
 
 	vim.api.nvim_create_user_command("Sync", function()
-		vim.fn.system("sh ~/scripts/simple.sh")
+		vim.system({ "sh", vim.fn.expand("~/scripts/simple.sh") }, {}, function(r)
+			vim.schedule(function()
+				vim.notify(r.code == 0 and "Synced" or ("Sync failed: " .. r.stderr), r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
+			end)
+		end)
 	end, { desc = "Run ~/scripts/simple.sh" })
 end)
 

@@ -1,6 +1,6 @@
--- ┌──────────────────────────────────┐
--- │ Snippets, completion and explorer │
--- └──────────────────────────────────┘
+-- ┌───────────────────────────────────────┐
+-- │ Snippets, completion, snacks, trouble │
+-- └───────────────────────────────────────┘
 --
 -- 'blink.cmp' owns the completion menu and 'mini.snippets' owns the snippet
 -- bodies. The `<Tab>`/`<CR>` multistep mappings from 'mini.keymap'
@@ -40,10 +40,7 @@ now(function()
 
 		-- `expand` is deliberately empty: <Tab> expands, through the
 		-- `minisnippets_expand` step of the 'mini.keymap' multistep mapping in
-		-- 'plugin/30_mini.lua'. A mapping here as well would be a second, always
-		-- firing binding for the same thing, and <C-k> in particular is now
-		-- `select_prev` whenever the 'blink.cmp' menu is open. The jump keys are
-		-- unaffected and only live for the duration of a session.
+		-- 'plugin/30_mini.lua'. The jump keys only live for a session.
 		mappings = {
 			expand = "",
 			jump_next = "<C-l>",
@@ -91,6 +88,7 @@ now(function()
 	end
 	local arm_stop_on_normal = function()
 		vim.api.nvim_create_autocmd("ModeChanged", {
+			group = vim.api.nvim_create_augroup("custom-config", { clear = false }),
 			pattern = "*:n",
 			once = true,
 			callback = stop_all_sessions,
@@ -101,7 +99,8 @@ now(function()
 end)
 
 -- Completion =================================================================
-now(function()
+-- `later()`: ~20ms off startup; it is ready long before the first keystroke
+later(function()
 	-- 'blink.cmp' ships its fuzzy matcher as a Rust library, expected at
 	-- `$repo/lib/libblink_cmp_fuzzy.<ext>.<short-commit>`. Outside of lazy.nvim's
 	-- `build` hook nothing produces it, so rebuild on install/update the same way
@@ -124,6 +123,18 @@ now(function()
 	--- @param ctx blink.cmp.Context
 	local function after_at_sign(ctx)
 		return ctx.line:sub(1, ctx.bounds.start_col - 1):sub(-1) == "@"
+	end
+
+	--- Text before the cursor if it ends inside a still-open LaTeX argument
+	--- (`\begin{ali`, `\cite{a,`), else nil. `[^}]*$` skips arguments already
+	--- closed on the same line.
+	local function open_latex_arg()
+		if not LATEX_FILETYPES[vim.bo.filetype] then
+			return nil
+		end
+		local col = vim.api.nvim_win_get_cursor(0)[2]
+		local before = vim.api.nvim_get_current_line():sub(1, col)
+		return before:match("\\%a+%*?{[^}]*$") and before or nil
 	end
 
 	-- Kind glyphs come from 'mini.icons' (`Config.kind_icons`, 'plugin/30_mini.lua')
@@ -175,28 +186,13 @@ now(function()
 	end
 
 	require("blink.cmp").setup({
-		-- 'test-nvim' builds on the `super-tab` preset and then overrides most of
-		-- it. The preset is what still supplies <S-Tab> (`snippet_backward`),
-		-- <C-e>, <C-n>/<C-p> and the documentation scroll keys.
-		--
-		-- Every entry ends in `fallback`, and each command returns `false` when the
-		-- menu is closed, so with no menu open <C-k>/<C-j> still reach the
-		-- 'mini.snippets' mappings set above (expand / jump prev) -- which is what
-		-- keeps `@(`-style prefixes expandable. <C-l> and <C-h> are mapped to
-		-- nothing at all so 'blink.cmp' never claims them.
+		-- <CR> accepts; <Tab> is left to the 'mini.keymap' multistep mapping.
+		-- With the menu closed <C-j> falls back to the 'mini.snippets' jump.
 		keymap = {
-			preset = "super-tab",
-			["<Tab>"] = { "fallback" },
-			["<CR>"] = { "accept", "fallback" },
-			["<C-space>"] = { "show", "show_documentation", "hide_documentation" },
-			["<Up>"] = { "select_prev", "fallback" },
-			["<Down>"] = { "select_next", "fallback" },
+			preset = "enter",
+			["<Tab>"] = false,
 			["<C-k>"] = { "select_prev", "fallback" },
 			["<C-j>"] = { "select_next", "fallback" },
-			["<C-l>"] = {},
-			["<C-h>"] = {},
-			["<Left>"] = { "fallback" },
-			["<Right>"] = { "fallback" },
 		},
 
 		snippets = {
@@ -209,12 +205,7 @@ now(function()
 		completion = {
 			-- Cap the list: the menu shows ~10 rows, so ranking 500 buffer words
 			-- on every keystroke is wasted work.
-			list = {
-				max_items = 100,
-				-- Preselect the best match and type it into the buffer as you
-				-- move through the list, so <CR> is only needed to commit.
-				selection = { preselect = true, auto_insert = true },
-			},
+			list = { max_items = 100 },
 			-- Opens after a pause on an item; <C-space> toggles it as well.
 			documentation = {
 				auto_show = true,
@@ -227,19 +218,11 @@ now(function()
 				},
 			},
 			menu = {
-				border = "solid",
-				auto_show = true,
 				-- Don't build and paint the menu on every keystroke of a burst,
 				-- but short enough that it still feels instant on a pause.
 				auto_show_delay_ms = 100,
-				-- Keep the menu below the cursor unless there is no room, so it
-				-- doesn't jump over the line being edited.
-				direction_priority = { "n", "s" },
 				min_width = 35,
 				draw = {
-					-- Tree-sitter-highlighting every label means parsing a
-					-- throwaway buffer per item per redraw. Plain highlights.
-					treesitter = {},
 					components = {
 						kind_icon = { text = kind_icon_text },
 						latex_glyph = { text = latex_glyph_text, highlight = "Special" },
@@ -251,44 +234,23 @@ now(function()
 					},
 				},
 			},
-			ghost_text = { enabled = false },
 		},
 
 		-- Command-line completion, which replaces 'wildmenu' (turned off in
 		-- 'plugin/10_options.lua'). <Up>/<Down> and <C-k>/<C-j> move through the
-		-- list and insert as they go; <Tab> is left to the shell-like default.
+		-- list and insert as they go (cmdline mode defaults to `auto_insert`);
+		-- <Tab> is left to the shell-like default.
 		cmdline = {
-			enabled = true,
 			completion = {
 				list = { selection = { preselect = false } },
 				menu = { auto_show = true },
 			},
 			keymap = {
 				["<Tab>"] = false,
-				["<Up>"] = {
-					function(cmp)
-						return cmp.select_prev({ auto_insert = true })
-					end,
-					"fallback",
-				},
-				["<Down>"] = {
-					function(cmp)
-						return cmp.select_next({ auto_insert = true })
-					end,
-					"fallback",
-				},
-				["<C-k>"] = {
-					function(cmp)
-						return cmp.select_prev({ auto_insert = true })
-					end,
-					"fallback",
-				},
-				["<C-j>"] = {
-					function(cmp)
-						return cmp.select_next({ auto_insert = true })
-					end,
-					"fallback",
-				},
+				["<Up>"] = { "select_prev", "fallback" },
+				["<Down>"] = { "select_next", "fallback" },
+				["<C-k>"] = { "select_prev", "fallback" },
+				["<C-j>"] = { "select_next", "fallback" },
 			},
 		},
 
@@ -348,12 +310,7 @@ now(function()
 					-- project's environments and labels, and an exact-prefix
 					-- snippet match would otherwise outscore all of them.
 					enabled = function()
-						if not LATEX_FILETYPES[vim.bo.filetype] then
-							return true
-						end
-						local col = vim.api.nvim_win_get_cursor(0)[2]
-						local before = vim.api.nvim_get_current_line():sub(1, col)
-						return before:match("\\%a+%*?{[^}]*$") == nil
+						return open_latex_arg() == nil
 					end,
 				},
 
@@ -375,21 +332,8 @@ now(function()
 					score_offset = 120,
 					opts = {
 						complete_func = function()
-							-- Neovim's built-in LSP client claims 'omnifunc' for
-							-- itself, as a raw Lua function rather than a name
-							-- (`vim.lsp.lua:854`), whenever it attaches to a
-							-- buffer where 'omnifunc' is still unset. On a
-							-- `:restart`, every LSP client and 'vimtex's own
-							-- `FileType` autocommand race to set it, and
-							-- whichever LSP wins leaves a function value here
-							-- instead of a string. `complete_func.lua` only
-							-- ever expects a string (it calls `:match()` on it),
-							-- so passing the function through crashes every
-							-- completion request until the buffer is
-							-- re-entered. Disabling the source for that one
-							-- request is the safe fallback: 'vimtex' still sets
-							-- its own omnifunc correctly on the next `FileType`
-							-- pass, and every other source keeps working.
+							-- Skip the LSP's Lua-function omnifunc (it can win the
+							-- race on `:restart`): it would duplicate `lsp` results.
 							local omnifunc = vim.bo.omnifunc
 							return type(omnifunc) == "string" and omnifunc ~= "" and omnifunc or nil
 						end,
@@ -426,78 +370,19 @@ now(function()
 					min_keyword_length = 4,
 					---@module "blink-ripgrep"
 					---@type blink-ripgrep.Options
-					opts = {},
+					opts = { future_features = { use_blink_nightly = true } }, -- blink.cmp is on main: new highlight_with_treesitter signature
 				},
 			},
 		},
 
-		fuzzy = {
-			-- The Rust matcher adds typo tolerance, frecency and proximity
-			-- boosting and sorts without crossing back into Lua. Warn (rather than
-			-- silently drop to the slow Lua fallback) if the library is missing,
-			-- e.g. after an update whose build hook failed. Check with
-			-- `:lua = require("blink.cmp.fuzzy").implementation_type`.
-			implementation = "prefer_rust_with_warning",
-			max_typos = function(keyword)
-				return math.floor(#keyword / 4)
-			end,
-			use_proximity = true,
-			frecency = { enabled = true },
-			-- All built-in, so the Rust matcher can sort without a Lua callback
-			sorts = { "score", "sort_text" },
-		},
-
 		-- Parameters of the call under the cursor, current one highlighted
-		signature = { enabled = true, window = { border = "solid" } },
+		signature = { enabled = true },
 
 		appearance = {
 			kind_icons = Config.kind_icons,
 			nerd_font_variant = "mono",
 		},
 	})
-
-	-- Fix https://github.com/saghen/blink.cmp/issues/2419, which the 300ms
-	-- `auto_show_delay_ms` above makes reachable: `queue_auto_show()` schedules
-	-- its callback with `vim.schedule_wrap`, so a timer that has already been
-	-- stopped by `reset_auto_show()` can still run its callback one tick later
-	-- and pop the menu open after the cursor has moved away. Upstream even
-	-- marks the spot with a `TODO: this can race`. Re-check the timer key
-	-- inside the scheduled callback; `reset_auto_show()` blanks it, so a
-	-- cancelled timer now bails out instead of opening a stale menu.
-	local menu = require("blink.cmp.completion.windows.menu")
-	menu.queue_auto_show = function(context, items)
-		local auto = menu.auto_show
-		if not auto.enabled(context, items) then
-			return
-		end
-
-		local delay_ms = math.max(0, auto.delay_ms(context, items) - (vim.uv.now() - context.timestamp))
-		if delay_ms == 0 then
-			auto.timer:stop()
-			menu.open()
-			menu.update_position()
-			return
-		end
-
-		local timer_key = ("%d|%d|%d"):format(context.id, context.pos.row, context.pos.col)
-		if auto.timer:is_active() and auto.timer_key == timer_key then
-			return
-		end
-
-		auto.timer_key = timer_key
-		auto.timer:start(
-			delay_ms,
-			0,
-			vim.schedule_wrap(function()
-				-- Bail out if `reset_auto_show()` ran before this was scheduled
-				if auto.timer_key ~= timer_key then
-					return
-				end
-				menu.open()
-				menu.update_position()
-			end)
-		)
-	end
 
 	-- Open the menu as soon as the cursor lands inside a LaTeX argument, so
 	-- `\cite{` lists the bibliography, `\ref{` the labels and `\begin{` the
@@ -509,19 +394,10 @@ now(function()
 	-- closing `}` as well, so the last |InsertCharPre| 'blink.cmp' sees before
 	-- |TextChangedI| is `}`, not `{`, and it hides the menu instead. Reading the
 	-- line back is independent of who inserted what.
-	--
-	-- `[^}]*$` keeps this to an argument that is still open, so a `{` closed on
-	-- the same line (`\begin{align}`) does not re-trigger, and `vimtex`'s
-	-- 'omnifunc' returns nothing outside a command it knows, which closes the
-	-- menu again straight away.
 	local function show_in_latex_argument()
-		if not LATEX_FILETYPES[vim.bo.filetype] then
-			return
-		end
-		local col = vim.api.nvim_win_get_cursor(0)[2]
-		local before = vim.api.nvim_get_current_line():sub(1, col)
-		local last = before:sub(-1)
-		if (last ~= "{" and last ~= ",") or before:match("\\%a+%*?{[^}]*$") == nil then
+		local before = open_latex_arg()
+		local last = before and before:sub(-1)
+		if last ~= "{" and last ~= "," then
 			return
 		end
 		-- After 'blink.cmp' has finished handling the same |TextChangedI|, which
@@ -533,9 +409,7 @@ now(function()
 	Config.new_autocmd("TextChangedI", "*", show_in_latex_argument, "Complete inside LaTeX arguments")
 
 	add({ "https://github.com/smjonas/inc-rename.nvim" })
-	require("inc_rename").setup({
-		save_in_cmdline_history = true,
-	})
+	require("inc_rename").setup()
 
 	add({ "https://github.com/folke/lazydev.nvim" })
 	require("lazydev.config").lua_root = false
@@ -546,105 +420,32 @@ now(function()
 			{ path = "${3rd}/luv/library", words = { "vim%.uv" } },
 			{ path = "inc-rename.nvim", words = { "inc_rename" } },
 			{ path = "snacks.nvim", words = { "Snacks" } },
-			{ path = "nvim-lint", words = { "lint%.Linter", "lint%.Parser", "lint%.parse" } },
 			{ path = "conform.nvim", words = { "conform%.setupOpts" } },
 		},
 	})
 end)
 
--- Explorer and QoL ===========================================================
+-- Snacks: big files, status column, inline images ==========================
 later(function()
 	add({ "https://github.com/nickkadutskyi/snacks.nvim" })
+	-- snacks only knows kitty/ghostty/wezterm, so in Rex it disables images.
+	-- Rex renders through libghostty: claim ghostty.
+	if Config.in_rex then
+		vim.env.SNACKS_GHOSTTY = "1"
+	end
+	-- :Math previews the equation under the cursor
+	vim.api.nvim_create_user_command("Math", function()
+		Snacks.image.doc.hover()
+	end, { desc = "Render math under cursor" })
 	require("snacks").setup({
-
-		---@class snacks.bigfile.Config
 		bigfile = { enabled = true },
 		-- Moves git status to the right side of the row numbers like in IntelliJ
 		statuscolumn = {
-			enabled = true,
+			-- Lua per visible line per redraw; in Rex the plain columns are cheaper
+			enabled = not Config.in_rex,
 			folds = {
 				open = true, -- show open fold icons
 				git_hl = true, -- use Git Signs hl for fold icons
-			},
-		},
-
-		explorer = {
-			enabled = true,
-			replace_netrw = true,
-		},
-		---@class snacks.picker.Config
-		picker = {
-			sources = {
-				---@type snacks.picker.explorer.Config|{}
-				explorer = {
-					auto_close = true,
-					title = "Project",
-					hidden = true,
-					ignored = true,
-					win = {
-						list = {
-							keys = {
-								["<M-CR>"] = "tab",
-								["<C-t>"] = "tab",
-							},
-						},
-					},
-					formatters = {
-						file = {
-							filename_first = false, -- display filename before the file path
-							truncate = 40, -- truncate the file path to (roughly) this length
-							filename_only = false, -- only show the filename
-							icon_width = 4, -- width of the icon (in characters)
-							icon_align_opts = { align = "right" },
-							git_status_hl = true, -- use the git status highlight group for the filename
-						},
-					},
-					icons = {
-						files = {
-							enabled = true, -- show file icons
-							dir = " ",
-							dir_open = " ",
-							file = "",
-						},
-						tree = {
-							vertical = "│",
-							middle = "│",
-							last = "│",
-						},
-					},
-					layouts = {
-						sidebar_float = {
-							preview = "main",
-							layout = {
-								backdrop = false,
-								-- Floating card in the top-left corner
-								width = 30,
-								min_width = 30,
-								height = 0.4,
-								row = 0,
-								col = 0,
-								position = "float",
-								border = "solid", -- Same frame as the fzf picker
-								box = "vertical",
-								{
-									box = "vertical",
-									{
-										win = "input",
-										height = 1,
-										border = { "", " ", "", "", "", "", "", "" }, -- only top border for title
-										title = "{title} {live} {flags}",
-										title_pos = "left",
-									},
-									{ win = "list", border = "none" },
-									{ win = "preview", title = "{preview}", height = 0.4, border = "top" },
-								},
-							},
-						},
-					},
-					layout = {
-						preset = "sidebar_float",
-					},
-				},
 			},
 		},
 
@@ -667,10 +468,7 @@ later(function()
 			-- rendered and results are cached under `stdpath("cache")`, but the
 			-- first render of an equation runs pdflatex and costs a few hundred
 			-- ms. `Snacks.image.doc.hover()` previews just the one at the cursor.
-			math = {
-				enabled = true,
-				latex = { font_size = "Large" },
-			},
+			math = { enabled = true },
 			formats = {
 				"png",
 				"jpg",
@@ -691,54 +489,35 @@ later(function()
 			},
 		},
 	})
-
-	-- Pickers look like the fzf one: its tint, border, title and selected row
-	-- ('plugin/95_fzf.lua' sets the `FzfLua*` groups on every colour scheme)
-	local link_snacks_to_fzf = function()
-		-- stylua: ignore
-		local links = {
-			SnacksPicker               = "FzfLuaNormal",
-			SnacksPickerBorder         = "FzfLuaBorder",
-			SnacksPickerTitle          = "FzfLuaTitle",
-			SnacksPickerCursorLine     = "FzfLuaCursorLine",
-			SnacksPickerListCursorLine = "FzfLuaCursorLine",
-			SnacksPickerBackdrop       = "FzfLuaBackdrop",
-		}
-		for group, target in pairs(links) do
-			vim.api.nvim_set_hl(0, group, { link = target })
+	-- snacks waits for the next BufReadPre to start `image`, which `later()`
+	-- misses for the file nvim opened with (and nofile buffers never fire).
+	-- Start it now and attach buffers whose FileType already fired; tex/typst
+	-- opt out via `snacks_image_attached`, which attach() respects.
+	Snacks.image.setup()
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
+		if vim.api.nvim_buf_is_loaded(buf) and lang and vim.tbl_contains(Snacks.image.langs(), lang) then
+			Snacks.image.doc.attach(buf)
 		end
 	end
-	link_snacks_to_fzf()
-	Config.new_autocmd("ColorScheme", nil, link_snacks_to_fzf, "Style snacks pickers like fzf")
-
-	vim.keymap.set("n", "<leader>oe", require("netrw").toggle_vim_explorer_float, {
-		desc = "Project: [o]pen netrw [e]xplorer window.",
-	})
-
-	-- Open the explorer sidebar; if it is already open, focus it (or close it
-	-- again when it already has focus). `<Leader>ed` ('plugin/20_keymaps.lua')
-	-- reaches the same function.
-	Config.toggle_explorer = function()
-		local explorer = Snacks.picker.get({ source = "explorer" })[1]
-		if explorer == nil or explorer:is_focused() then
-			Snacks.picker.explorer({ auto_close = true })
-		else
-			explorer:focus()
-		end
-	end
-	vim.keymap.set("n", "<leader>op", Config.toggle_explorer, {
-		desc = "Project: [o]pen [p]roject tool window.",
-	})
 end)
 
 later(function()
 	add({ "https://github.com/folke/trouble.nvim" })
 	local trouble = require("trouble")
+	-- Full-width strip along the bottom, like an IDE "Problems" panel
+	local bottom = {
+		type = "float",
+		relative = "editor",
+		position = { 0.95, 0 },
+		size = { width = 1, height = 15 },
+		border = { "‾", "‾", "‾", "", "", "", "", "" },
+	}
 	local opts = {
 		auto_close = true,
 		win = {
 			wo = {
-				winhighlight = "Normal:TroubleNormal,NormalNC:TroubleNormalNC,EndOfBuffer:TroubleNormal,CursorLine:NetrwCursorLine,FloatBorder:ToolWindowFloatBorder",
+				winhighlight = "Normal:TroubleNormal,NormalNC:TroubleNormalNC,EndOfBuffer:TroubleNormal",
 			},
 		},
 		modes = {
@@ -750,13 +529,7 @@ later(function()
 				mode = "diagnostics",
 				filter = { buf = 0 },
 				focus = true,
-				win = {
-					type = "float",
-					relative = "editor",
-					position = { 0.95, 0 },
-					size = { width = 1, height = 15 },
-					border = { "‾", "‾", "‾", "", "", "", "", "" },
-				},
+				win = bottom,
 			},
 			workspace_diagnostics = {
 				title = "{hl:TroubleTitle}Problems{hl} "
@@ -766,27 +539,14 @@ later(function()
 				mode = "diagnostics",
 				filter = {},
 				focus = true,
-				win = {
-					type = "float",
-					relative = "editor",
-					position = { 0.95, 0 },
-					size = { width = 1, height = 15 },
-					border = { "‾", "‾", "‾", "", "", "", "", "" },
-				},
+				win = bottom,
 			},
 			symbols = {
 				multiline = true,
 				title = "{hl:TroubleTitle}Structure{hl} {count}",
 				desc = "Structure",
 				focus = true,
-				win = {
-					-- type = "float",
-					-- size = { width = 50, height = 0.99 },
-					-- position = { 0, 0 },
-					-- border = { "", "", "", "▕", "", "", "", "" },
-					size = 50,
-					position = "right",
-				},
+				win = { size = 50, position = "right" },
 				filter = {
 					-- remove Package since luals uses it for control flow structures
 					["not"] = { ft = "lua", kind = "Package" },
@@ -813,14 +573,10 @@ later(function()
 								"String",
 								"Number",
 								"Null",
-								-- "Variable",
 								"Object",
 								"Array",
 							},
 						},
-						-- Commented this to let this table through the event.data needed during vim.pack.add/update
-						-- all symbol kinds for help / markdown files
-						-- ft = { "help", "markdown" },
 					},
 				},
 			},
@@ -830,33 +586,27 @@ later(function()
 	trouble.setup(opts)
 
 	vim.keymap.set("n", "]p", function()
-		require("trouble")._action("next")("document_diagnostics")
+		trouble.next("document_diagnostics")
 	end, { desc = "Problems: next [p]roblem" })
 	vim.keymap.set("n", "[p", function()
-		require("trouble")._action("prev")("document_diagnostics")
+		trouble.prev("document_diagnostics")
 	end, { desc = "Problems: previous [p]roblem" })
-	local nmap_leader = function(suffix, rhs, desc)
-		vim.keymap.set("n", suffix, rhs, { desc = desc })
+	local nmap = function(lhs, mode, desc)
+		vim.keymap.set("n", lhs, function()
+			trouble.toggle(mode)
+		end, { desc = desc })
 	end
 
-	nmap_leader(
-		"<localleader>tp",
-		'<Cmd>lua require("trouble").open("document_diagnostics")<CR>',
-		"Problems: [t]oggle [p]roblem tool window"
-	)
-	nmap_leader(
-		"<leader>tp",
-		'<Cmd>lua require("trouble").open("workspace_diagnostics")<CR>',
-		"Problems: [t]oggle [p]roblem tool window"
-	)
-	nmap_leader("<leader>ts", function()
+	nmap("<localleader>tp", "document_diagnostics", "Problems: [t]oggle [p]roblem tool window")
+	nmap("<leader>tp", "workspace_diagnostics", "Problems: [t]oggle [p]roblem tool window")
+	vim.keymap.set("n", "<leader>ts", function()
 		-- LaTeX: VimTeX TOC spans all `\input` files ('lua/trouble/sources/vimtex_toc.lua')
 		if vim.bo.filetype == "tex" then
-			trouble.open({ mode = "tex_symbols", focus = true, title = opts.modes.symbols.title, win = opts.modes.symbols.win })
+			trouble.toggle({ mode = "tex_symbols", focus = true, title = opts.modes.symbols.title, win = opts.modes.symbols.win })
 		else
-			trouble.open("symbols")
+			trouble.toggle("symbols")
 		end
-	end, "Problems: [t]oggle [s]ymbols tool window")
-	nmap_leader("<leader>tb", '<Cmd>lua require("trouble").open("todo")<CR>', "Problems: [t]oggle [b]ugs tool window")
-	nmap_leader("<leader>tq", '<Cmd>lua require("trouble").open("qflist")<CR>', "Problems: [t]oggle [q]uickfix window")
+	end, { desc = "Problems: [t]oggle [s]ymbols tool window" })
+	nmap("<leader>tb", "todo", "Problems: [t]oggle [b]ugs tool window")
+	nmap("<leader>tq", "qflist", "Problems: [t]oggle [q]uickfix window")
 end)

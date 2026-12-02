@@ -9,7 +9,8 @@ Config.on_filetype("swift", function()
 			-- sourcekit is enabled in 'plugin/40_lsp.lua' instead.
 			lsp = { enabled = false },
 			formatter = {
-				format_on_save = true,
+				-- conform formats on save through sourcekit; this would run a second pass
+				format_on_save = false,
 				tool = "swift-format", -- or "swiftformat"
 			},
 		},
@@ -19,14 +20,24 @@ Config.on_filetype("swift", function()
 	-- Needs: brew install xcbeautify xcode-build-server
 	add({
 		"https://github.com/MunifTanjim/nui.nvim",
+		"https://github.com/ibhagwan/fzf-lua", -- Its picker; else `later()` loads it too late
 		"https://github.com/wojciech-kulik/xcodebuild.nvim",
 	})
 	require("xcodebuild").setup({})
 
-	local map = function(lhs, rhs, desc) vim.keymap.set("n", lhs, rhs, { desc = desc }) end
-	map("<leader>xb", "<cmd>XcodebuildBuild<cr>", "Xcode build")
-	map("<leader>xr", "<cmd>XcodebuildBuildRun<cr>", "Xcode build & run")
-	map("<leader>xt", "<cmd>XcodebuildTest<cr>", "Xcode test")
-	map("<leader>xs", "<cmd>XcodebuildSetup<cr>", "Xcode setup project")
-	map("<leader>xx", "<cmd>XcodebuildPicker<cr>", "Xcode actions")
+	local function map_xcode(buf)
+		local map = function(lhs, rhs, desc)
+			vim.keymap.set("n", lhs, rhs, { buf = buf, desc = desc })
+		end
+		map("<leader>xb", "<cmd>XcodebuildBuild<cr>", "Xcode build")
+		map("<leader>xr", "<cmd>XcodebuildBuildRun<cr>", "Xcode build & run")
+		map("<leader>xt", "<cmd>XcodebuildTest<cr>", "Xcode test")
+		map("<leader>xs", "<cmd>XcodebuildSetup<cr>", "Xcode setup project")
+		map("<leader>xx", "<cmd>XcodebuildPicker<cr>", "Xcode actions")
+	end
+	-- This block runs inside the first buffer's `FileType`, so map it directly.
+	map_xcode(vim.api.nvim_get_current_buf())
+	Config.new_autocmd("FileType", "swift", function(args)
+		map_xcode(args.buf)
+	end, "Xcode keymaps")
 end)

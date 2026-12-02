@@ -2,9 +2,7 @@
 -- │ fzf-lua as picker │
 -- └──────────────────┘
 --
--- Loaded in `later()`, so these `<Leader>f` mappings override the 'mini.pick'
--- ones from 'plugin/33_pick.lua'. `fA`/`fM`/`fV` are intentionally left to
--- 'mini.pick': 'fzf-lua' has no per-buffer hunk or visit-path source.
+-- Owns the `<Leader>f` picker mappings.
 
 local add = vim.pack.add
 local later = Config.later
@@ -16,6 +14,8 @@ later(function()
 	local opts = {
 		winopts = {
 			backdrop = 60,
+			-- fzf-lua ignores 'winborder', so match it here
+			border = "solid",
 
 			-- Full-width panel docked to the bottom of the screen
 			height = 0.45,
@@ -27,6 +27,7 @@ later(function()
 				scrollbar = false,
 				layout = "horizontal",
 				horizontal = "right:50%",
+				border = Config.float_border_after, -- Rule between results and preview
 				winopts = {},
 			},
 		},
@@ -70,6 +71,8 @@ later(function()
 				},
 			},
 			prompt = "  ",
+			-- Delete buffers from the Switcher
+			actions = { ["alt-backspace"] = { fn = actions.buf_del, reload = true } },
 		},
 		grep = {
 			winopts = {
@@ -84,46 +87,22 @@ later(function()
 		},
 		lsp = {
 			symbols = {
+				-- `JBIcon<kind>`, linked in 'plugin/90_theme_compat.lua'
 				symbol_hl = function(s)
-					-- `JBIcon<Kind>` generated in jb.nvim colorscheme
 					return "JBIcon" .. s:lower()
 				end,
+				symbol_icons = Config.kind_icons,
 			},
 		},
 		previewers = {
 			builtin = {
+				-- "name - parent/dir", the directory relative to the cwd
 				title_fnamemodify = function(s)
-					-- Get absolute path of parent directory
-					local absParentPath = vim.fn.fnamemodify(s, ":h")
-					-- Convert absolute path to path relative to cwd
-					local relParentPath = vim.fn.fnamemodify(absParentPath, ":~:.")
-
-					local path = require("fzf-lua.path")
-					local name = path.tail(s)
-
-					-- Handle case when file is outside of cwd
-					if relParentPath:find("^%./") then
-						relParentPath = relParentPath:sub(3) -- Remove leading ./
-					end
-
-					-- Return filename with relative parent path
-					return name .. " - " .. relParentPath
+					return vim.fn.fnamemodify(s, ":t") .. " - " .. vim.fn.fnamemodify(s, ":~:.:h")
 				end,
 			},
 		},
 	}
-	-- adds ability to delete buffers in Switcher
-	opts.buffers.actions = opts.buffers.actions or {}
-	opts.buffers.actions["alt-backspace"] = { fn = actions.buf_del, reload = true }
-
-
-	-- Padding in the float tint, no drawn lines, matching 'winborder'
-	-- ('plugin/10_options.lua')
-	opts.winopts.border = "solid"
-	opts.winopts.preview.border = Config.float_border_after -- Rule between results and preview
-
-	opts.lsp.symbols.symbol_icons = Config.kind_icons
-
 	require("fzf-lua").setup(opts)
 
 	-- The shared float surface ('plugin/90_theme_compat.lua'), plus a fixed
@@ -149,7 +128,7 @@ later(function()
 	end
 	nmap_leader("f/", "<Cmd>FzfLua history <CR>", '"/" history')
 	nmap_leader("f:", "<Cmd>FzfLua command_history <CR>", '":" history')
-	nmap_leader("fa", '<Cmd>FzfLua git_hunks "staged"<CR>', "Added hunks (all)")
+	nmap_leader("fa", '<Cmd>FzfLua git_hunks ref=--cached<CR>', "Added hunks (all)")
 	nmap_leader("fb", "<Cmd>FzfLua buffers<CR>", "Buffers")
 	nmap_leader("fc", "<Cmd>FzfLua git_commits<CR>", "Commits (all)")
 	nmap_leader("fC", "<Cmd>FzfLua colorschemes <CR>", "Colorschemes")

@@ -6,9 +6,7 @@
 --
 -- Mappings that only make sense together with one plugin live next to that
 -- plugin's setup instead:
--- - `<Leader>f*` (find)      - 'plugin/95_fzf.lua', with 'plugin/33_pick.lua'
---                              providing the few pickers 'fzf-lua' has no
---                              equivalent for.
+-- - `<Leader>f*` (find)      - 'plugin/95_fzf.lua'
 -- - `<Leader>a*` (AI)        - 'plugin/97_ai.lua'
 -- - `<Leader>g[g]` (lazygit) - 'plugin/50_lazygit.lua'
 -- - `<Leader>r*` (run cell)  - 'plugin/62_repl.lua'
@@ -135,6 +133,7 @@ nmap_leader('eo', edit_plugin_file('10_options.lua'),        'Options config')
 nmap_leader('ep', edit_plugin_file('40_lsp.lua'),            'LSP config')
 nmap_leader('eq', explore_quickfix,                          'Quickfix list')
 nmap_leader('eQ', explore_locations,                         'Location list')
+nmap_leader('eu', '<Cmd>packadd nvim.undotree | Undotree<CR>', 'Undo tree') -- Built-in, loaded on use
 
 -- g is for 'Git'. Common usage:
 -- - `<Leader>gs` - show information at cursor
@@ -186,7 +185,6 @@ xmap_leader('lf', '<Cmd>lua require("conform").format()<CR>',    'Format selecti
 
 -- o is for 'Other'. Common usage:
 -- - `<Leader>oz` - toggle between "zoomed" and regular view of current buffer
--- `<Leader>oe` / `<Leader>op` open tool windows; see 'plugin/94_completion.lua'.
 nmap_leader('or', '<Cmd>lua MiniMisc.resize_window()<CR>',   'Resize to default width')
 nmap_leader('ot', '<Cmd>lua MiniTrailspace.trim()<CR>',      'Trim trailspace')
 nmap_leader('oz', '<Cmd>lua MiniMisc.zoom()<CR>',            'Zoom toggle')

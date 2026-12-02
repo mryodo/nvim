@@ -16,6 +16,10 @@
 -- exception is 'fillchars', which 'mini.basics' appends window-border pieces
 -- to; it is therefore set in 'plugin/30_mini.lua' right after the setup call.
 
+-- Core ui2 owns the command line and messages. Enabled first so every later
+-- startup message goes through it ('cmdheight' is 0). Timeout: 'messagesopt'.
+require("vim._core.ui2").enable({ msg = { targets = { bufwrite = "msg", undo = "msg" } } })
+
 -- stylua: ignore start
 -- The next part (until `-- stylua: ignore end`) is aligned manually for easier
 -- reading. Consider preserving this or remove `-- stylua` lines to autoformat.
@@ -28,7 +32,8 @@ vim.o.mouse          = 'a'                              -- Enable mouse
 vim.o.mousescroll    = 'ver:25,hor:6'                   -- Customize mouse scroll
 vim.o.switchbuf      = 'usetab'                         -- Use already opened buffers when switching
 vim.o.undofile       = true                             -- Enable persistent undo
-vim.o.autoread       = true                             -- Reload files changed outside of Neovim
+vim.o.confirm        = true                             -- `:q` on unsaved changes asks to save instead of failing (E37)
+vim.o.jumpoptions    = 'clean,view'                     -- Jumps and buffer switches restore the scroll position
 vim.o.shada          = "'100,<50,s10,:1000,/100,@100,h" -- Limit ShaDa file (for startup)
 
 -- Key timings. 'test-nvim' runs `timeoutlen = 0` so a mapping never waits, but
@@ -39,14 +44,9 @@ vim.o.shada          = "'100,<50,s10,:1000,/100,@100,h" -- Limit ShaDa file (for
 -- textobjects) would all become untypeable. 300ms keeps them reachable while
 -- cutting the default one-second stall to a third; 'which-key' pops up on the
 -- same timer, so leader hints appear noticeably faster too.
-vim.o.timeout        = true
 vim.o.timeoutlen     = 300
 vim.o.ttimeoutlen    = 10                       -- Don't linger after <Esc> in a terminal escape sequence
-vim.o.updatetime     = 250                      -- CursorHold sooner (navic breadcrumbs, swap writes)
-
--- Enable all filetype plugins and syntax (if not enabled, for better startup)
-vim.cmd('filetype plugin indent on')
-if vim.fn.exists('syntax_on') ~= 1 then vim.cmd('syntax enable') end
+vim.o.updatetime     = 400                      -- CursorHold delay (diagnostic float, navic, swap writes); lower = more floats/redraws
 
 -- Providers and built-in plugins =============================================
 -- Neovim probes for every language provider at startup. Only the Python one is
@@ -56,8 +56,7 @@ vim.g.python3_host_prog     = '/usr/local/bin/python3'
 vim.g.loaded_perl_provider  = 0
 vim.g.loaded_ruby_provider  = 0
 
--- Shipped plugins that are never used. 'netrwPlugin' is deliberately *not*
--- disabled: 'lua/netrw.lua' builds the project tool window on top of it.
+-- Shipped plugins that are never used.
 vim.g.loaded_gzip              = 1
 vim.g.loaded_tar               = 1
 vim.g.loaded_tarPlugin         = 1
@@ -67,14 +66,7 @@ vim.g.loaded_2html_plugin      = 1
 vim.g.loaded_tutor_mode_plugin = 1
 
 -- Clipboard ==================================================================
-vim.opt.clipboard:append('unnamedplus')
-
-vim.g.clipboard = {
-  name  = 'macOS clipboard',
-  copy  = { ['+'] = '/usr/bin/pbcopy',  ['*'] = '/usr/bin/pbcopy' },
-  paste = { ['+'] = '/usr/bin/pbpaste', ['*'] = '/usr/bin/pbpaste' },
-  cache_enabled = 0,
-}
+vim.opt.clipboard:append('unnamedplus') -- Built-in provider uses pbcopy/pbpaste
 
 -- UI =========================================================================
 vim.o.cmdheight       = 0                       -- Hide command line until it is needed
@@ -84,13 +76,14 @@ vim.o.cursorlineopt   = 'number,line'           -- Faint line tint ('plugin/90_t
 vim.o.inccommand      = 'split'                 -- Preview substitutions live, as you type
 vim.o.list            = true                    -- Show helpful text indicators
 vim.o.number          = true                    -- Show line numbers
-vim.o.relativenumber  = true                    -- Show line numbers relative to the cursor
+vim.o.relativenumber  = not Config.in_rex       -- Relative numbers repaint the whole column on every `j`/`k`; off in Rex
 vim.o.report          = 20                      -- Don't report on small line-count changes
 vim.o.ruler           = false                   -- Don't show cursor coordinates
 vim.o.scrolloff       = 8                       -- Keep this many lines above/below the cursor
 vim.o.smoothscroll    = true                    -- Scroll by screen line, not by (long, wrapped) buffer line
 vim.o.shortmess       = 'CFOSWacoI'             -- Disable some built-in completion/intro messages
 vim.o.showmode        = false                   -- Don't show mode in command line
+vim.o.showcmdloc      = 'statusline'            -- Pending keys (`2d`, `"a`) in the statusline: 'cmdheight' is 0
 vim.o.signcolumn      = 'yes'                   -- Always show signcolumn (less flicker)
 vim.o.splitbelow      = true                    -- Horizontal splits will be below
 vim.o.splitkeep       = 'screen'                -- Reduce scroll during window split
@@ -100,7 +93,8 @@ vim.o.termguicolors   = true                    -- Use 24-bit RGB colors
 vim.o.termsync        = true                    -- Batch each redraw into one atomic terminal update (Ghostty supports it); set false if the terminal doesn't
 vim.o.pumblend        = 0                       -- No pseudo-transparency: blended cells are recomposited on every redraw
 vim.o.winblend        = 0
-vim.o.title           = true                    -- Put file name and path in window title
+vim.o.title           = true                    -- Put file name and project in window title
+vim.o.titlestring     = "%t — %{fnamemodify(getcwd(), ':t')}"
 vim.o.winborder       = 'solid'                  -- Floats: tint padding, no drawn lines
 
 -- Command line. 'blink.cmp' completes `:` commands (see 'plugin/94_completion.lua'),
@@ -128,14 +122,11 @@ vim.o.listchars       = 'extends:⟩,nbsp:␣,tab:——-' -- No `trail`: 'mini.
 -- Caret shape (steady: every blink is a redraw)
 vim.o.guicursor       = 'n-v-c-sm:block-Cursor/lCursor,i-ci-ve:ver25-Cursor/lCursor,r-cr-o:hor20'
 
-vim.g.nerd_font_is_present = true
-
 -- Folds (see `:h fold-commands`, `:h zM`, `:h zR`, `:h zA`, `:h zj`) =========
 vim.o.foldmethod      = 'expr'
 vim.o.foldexpr        = 'v:lua.vim.treesitter.foldexpr()'
 vim.o.foldtext        = 'v:lua.Config.foldtext()' -- Highlighted first line + line count (below)
 vim.o.foldcolumn      = '0'
-vim.o.foldenable      = true
 vim.o.foldlevel       = 99                      -- Fold nothing by default
 vim.o.foldlevelstart  = 99
 vim.o.foldnestmax     = 6                       -- Limit number of fold levels
@@ -143,7 +134,6 @@ vim.o.foldopen        = 'block,hor,insert,jump,mark,percent,quickfix,search,tag,
 vim.o.foldclose       = 'all'
 
 -- Editing ====================================================================
-vim.o.autoindent      = true                    -- Use auto indent
 vim.o.expandtab       = true                    -- Convert tabs to spaces
 vim.o.formatoptions   = 'rqnl1j'                -- Improve comment editing
 vim.o.ignorecase      = true                    -- Ignore case during search
@@ -228,58 +218,69 @@ Config.new_autocmd("TextYankPost", nil, highlight_yank, "Highlight yanked text")
 
 -- Relative numbers only in the focused window; the others show plain ones
 local set_relnum = function(ev)
-	if vim.wo.number then
+	if vim.wo.number and not Config.in_rex then
 		vim.wo.relativenumber = ev.event == "WinEnter"
 	end
 end
 Config.new_autocmd({ "WinEnter", "WinLeave" }, nil, set_relnum, "Relative numbers in focused window")
 
--- There are other autocommands created by 'mini.basics'. See 'plugin/30_mini.lua'.
-
 -- Diagnostics ================================================================
 
--- Neovim has built-in support for showing diagnostic messages. This configures
--- a more conservative display while still being useful. In-buffer virtual text
--- is rendered by 'tiny-inline-diagnostic.nvim' (see 'plugin/40_lsp.lua'), which
--- is why `virtual_text`/`virtual_lines` stay off here.
+-- Nothing in the buffer ever moves: lines with diagnostics get a coloured line
+-- number and a small end-of-line dot (plus a count when there are several);
+-- the messages themselves open in a float when the cursor rests on the line.
+-- `<Leader>ld` opens the same float on demand.
 -- See `:h vim.diagnostic` and `:h vim.diagnostic.config()`.
-local severity = vim.diagnostic.severity
-local diagnostic_opts = {
-	-- Show signs on top of any other sign
-	signs = {
-		priority = 9999,
-		severity = { min = "HINT", max = "ERROR" },
-		-- No glyphs: the coloured line number below carries the severity
-		text = {
-			[severity.ERROR] = "",
-			[severity.WARN] = "",
-			[severity.INFO] = "",
-			[severity.HINT] = "",
-		},
-		numhl = {
-			[severity.ERROR] = "DiagnosticSignError",
-			[severity.WARN] = "DiagnosticSignWarn",
-			[severity.INFO] = "DiagnosticSignInfo",
-			[severity.HINT] = "DiagnosticSignHint",
-		},
-	},
-
-	-- Show all diagnostics as underline (for their messages type `<Leader>ld`)
-	underline = { severity = { min = "HINT", max = "ERROR" } },
-
-	virtual_lines = false,
-
-	float = {
-		source = "if_many",
-		header = "",
-		prefix = "",
-	},
-
-	-- Don't update diagnostics when typing
-	update_in_insert = false,
-}
-
--- Use `later()` to avoid sourcing `vim.diagnostic` on startup
+-- `later()`: even reading `vim.diagnostic.severity` would source the module
 Config.later(function()
+	local severity = vim.diagnostic.severity
+	local diagnostic_opts = {
+		-- Show signs on top of any other sign
+		signs = {
+			priority = 9999,
+			severity = { min = "HINT", max = "ERROR" },
+			-- No glyphs: the coloured line number below carries the severity
+			text = {
+				[severity.ERROR] = "",
+				[severity.WARN] = "",
+				[severity.INFO] = "",
+				[severity.HINT] = "",
+			},
+			numhl = {
+				[severity.ERROR] = "DiagnosticSignError",
+				[severity.WARN] = "DiagnosticSignWarn",
+				[severity.INFO] = "DiagnosticSignInfo",
+				[severity.HINT] = "DiagnosticSignHint",
+			},
+		},
+
+		-- Worst severity wins the sign/number colour on a line
+		severity_sort = true,
+
+		-- Indicator only: `format` drops the message, `prefix` draws one dot
+		-- per line in the worst severity's colour
+		virtual_text = {
+			spacing = 2,
+			format = function() return "" end,
+			prefix = function(_, i, n)
+				return i == 1 and (n > 1 and "● " .. n or "●") or ""
+			end,
+		},
+
+		float = {
+			source = "if_many",
+			header = "",
+			prefix = "",
+		},
+	}
+
 	vim.diagnostic.config(diagnostic_opts)
+
+	-- Messages for the cursor line, after 'updatetime' of rest. Unfocusable, so
+	-- it closes on the next cursor move or mode change.
+	Config.new_autocmd("CursorHold", nil, function()
+		if vim.api.nvim_win_get_config(0).relative == "" then
+			vim.diagnostic.open_float({ scope = "line", focus = false })
+		end
+	end, "Show diagnostics of the cursor line")
 end)

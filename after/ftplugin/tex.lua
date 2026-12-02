@@ -4,41 +4,48 @@
 --
 -- Highlighting here comes from VimTeX's syntax engine, not tree-sitter (see the
 -- note in 'plugin/40_lsp.lua'). That is what makes the settings below work:
--- conceal, `vimtex#syntax#in_mathzone()`, the `` ` `` math imaps (`` `a `` ->
+-- `vimtex#syntax#in_mathzone()`, the `` ` `` math imaps (`` `a `` ->
 -- \alpha, inside math only) and the `i$` / `ie` text objects.
 --
 -- Window options are set through `vim.wo[0][0]`, which scopes them to this
 -- buffer, so they are restored when another file is opened in the same window
--- instead of leaking 'conceallevel' into Lua and Julia buffers.
+-- instead of leaking into Lua and Julia buffers.
 
 local wo = vim.wo[0][0]
 
 -- Prose, not code ------------------------------------------------------------
--- 'spell' is genuinely useful in LaTeX and is off by default. `z=` suggests,
--- `zg` adds a word to the dictionary, `]s` / `[s` jump between misspellings.
--- wo.spell = true
 wo.wrap = true
 wo.linebreak = true
 
 -- Don't hard-wrap: `badness` reflows on save with semantic line breaks.
 vim.bo.textwidth = 0
 
--- Conceal --------------------------------------------------------------------
--- Level 2 renders `\alpha` as α. An empty 'concealcursor' means the line the
--- cursor is on is always shown raw, so you can still edit what you wrote.
--- Which groups are concealed is configured by `g:vimtex_syntax_conceal`
--- in 'plugin/60_vimtex.lua'.
-wo.conceallevel = 0
-wo.concealcursor = ""
-
 -- Folding --------------------------------------------------------------------
--- VimTeX supplies 'foldexpr' (sections, environments, ...) but leaves
--- 'foldmethod' at manual because of `g:vimtex_fold_manual`, so ask for
--- expression folds explicitly and start with everything open.
-wo.foldmethod = "expr"
-wo.foldexpr = "vimtex#fold#level(v:lnum)"
-wo.foldtext = "vimtex#fold#text()"
+-- VimTeX sets the fold options itself; with `g:vimtex_fold_manual` the folds
+-- are computed once and then frozen (`zx` recomputes). Start with all open.
 wo.foldlevel = 99
+
+-- Keymaps --------------------------------------------------------------------
+-- VimTeX's default mappings are off (`g:vimtex_mappings_enabled`), so the
+-- ones worth keeping are mapped here, buffer-local.
+local map = function(mode, lhs, rhs, desc)
+	vim.keymap.set(mode, lhs, rhs, { buf = 0, silent = true, desc = desc })
+end
+map("n", "<LocalLeader>lt", "<Plug>(vimtex-toc-toggle)", "TOC toggle")
+map("n", "<LocalLeader>ll", "<Plug>(vimtex-compile)", "Compile")
+map("n", "<LocalLeader>lc", "<Plug>(vimtex-clean)", "Clean")
+map("n", "<LocalLeader>lv", "<Plug>(vimtex-view)", "View")
+map("n", "<LocalLeader>lk", "<Plug>(vimtex-stop)", "Stop")
+map("n", "<LocalLeader>lm", "<Plug>(vimtex-toggle-main)", "Toggle main")
+map("n", "<LocalLeader>la", "<Plug>(vimtex-context-menu)", "Context menu")
+map("n", "<LocalLeader>lo", "<Plug>(vimtex-compile-output)", "Compile output")
+map("n", "<LocalLeader>ss", "<Plug>(vimtex-env-surround-line)", "Surround line with env")
+map("n", "<LocalLeader>s", "<Plug>(vimtex-env-surround-operator)", "Surround with env")
+map("x", "<LocalLeader>s", "<Plug>(vimtex-env-surround-visual)", "Surround with env")
+-- Text objects: environment, math, delimiter, command.
+for _, obj in ipairs({ "ie", "ae", "i$", "a$", "id", "ad", "ic", "ac" }) do
+	map({ "x", "o" }, obj, "<Plug>(vimtex-" .. obj .. ")")
+end
 
 -- Inline images ---------------------------------------------------------------
 -- `snacks.image` renders every `$...$` and `\[...\]` in the buffer as an image,

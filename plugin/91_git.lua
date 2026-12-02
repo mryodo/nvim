@@ -2,9 +2,8 @@
 -- │ Git integration and scrollbar │
 -- └──────────────────────────────┘
 --
--- 'mini.diff' and 'mini.git' are also available: 'mini.git' powers the
--- `<Leader>g*` mappings in 'plugin/20_keymaps.lua', while in-buffer signs,
--- blame and hunk actions come from 'gitsigns.nvim' below.
+-- 'mini.git' powers the `<Leader>g*` mappings in 'plugin/20_keymaps.lua';
+-- in-buffer signs, blame and hunk actions come from 'gitsigns.nvim' below.
 
 local add = vim.pack.add
 local later = Config.later
@@ -95,80 +94,42 @@ later(function()
 		-- Hunk mappings are buffer-local, so they live with the plugin setup
 		on_attach = function(bufnr)
 			local gitsigns = require("gitsigns")
+			local map = function(mode, lhs, rhs, desc)
+				vim.keymap.set(mode, lhs, rhs, { buf = bufnr, desc = "VCS: " .. desc })
+			end
+			local visual_lines = function()
+				return { vim.fn.line("."), vim.fn.line("v") }
+			end
 
-			-- Hunk Actions
-			-- Previewing changes
-			vim.keymap.set("n", "<localleader>hp", gitsigns.preview_hunk, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [p]review",
-			})
-			vim.keymap.set("n", "<localleader>hP", gitsigns.preview_hunk_inline, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [P]review inline",
-			})
-			-- Staging changes
-			vim.keymap.set("n", "<localleader>hs", gitsigns.stage_hunk, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [s]tage",
-			})
-			vim.keymap.set("v", "<localleader>hs", function()
-				gitsigns.stage_hunk({ vim.fn.line("."), vim.fn.line("v") })
-			end, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [s]tage",
-			})
-			vim.keymap.set("n", "<localleader>hS", gitsigns.stage_buffer, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [S]tage buffer",
-			})
-			-- Resetting changes
-			vim.keymap.set("n", "<localleader>hr", gitsigns.reset_hunk, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [r]eset",
-			})
-			vim.keymap.set("v", "<localleader>hr", function()
-				gitsigns.reset_hunk({ vim.fn.line("."), vim.fn.line("v") })
-			end, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [r]eset",
-			})
-			vim.keymap.set("n", "<localleader>hR", gitsigns.reset_buffer, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [R]eset buffer",
-			})
-			-- Diff between hunk and index
-			vim.keymap.set("n", "<localleader>hd", gitsigns.diffthis, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [d]iff",
-			})
-			vim.keymap.set("n", "<localleader>hD", function()
+			map("n", "<localleader>hp", gitsigns.preview_hunk, "[h]unk [p]review")
+			map("n", "<localleader>hP", gitsigns.preview_hunk_inline, "[h]unk [P]review inline")
+			map("n", "<localleader>hs", gitsigns.stage_hunk, "[h]unk [s]tage")
+			map("x", "<localleader>hs", function()
+				gitsigns.stage_hunk(visual_lines())
+			end, "[h]unk [s]tage")
+			map("n", "<localleader>hS", gitsigns.stage_buffer, "[h]unk [S]tage buffer")
+			map("n", "<localleader>hr", gitsigns.reset_hunk, "[h]unk [r]eset")
+			map("x", "<localleader>hr", function()
+				gitsigns.reset_hunk(visual_lines())
+			end, "[h]unk [r]eset")
+			map("n", "<localleader>hR", gitsigns.reset_buffer, "[h]unk [R]eset buffer")
+			map("n", "<localleader>hd", gitsigns.diffthis, "[h]unk [d]iff")
+			map("n", "<localleader>hD", function()
 				gitsigns.diffthis("~")
-			end, {
-				buffer = bufnr,
-				desc = "VCS: [h]unk [D]iff against HEAD",
-			})
+			end, "[h]unk [D]iff against HEAD")
 
-			-- Navigation
-			vim.keymap.set("n", "]c", function()
-				if vim.wo.diff then
-					vim.cmd.normal({ "]c", bang = true })
-				else
-					gitsigns.nav_hunk("next", { target = "all" })
+			-- In diff mode `]c`/`[c` keep their built-in meaning
+			local nav = function(key, dir)
+				return function()
+					if vim.wo.diff then
+						vim.cmd.normal({ key, bang = true })
+					else
+						gitsigns.nav_hunk(dir, { target = "all" })
+					end
 				end
-			end, {
-				buffer = bufnr,
-				desc = "VCS: [n]ext [c]hange hunk",
-			})
-			vim.keymap.set("n", "[c", function()
-				if vim.wo.diff then
-					vim.cmd.normal({ "[c", bang = true })
-				else
-					gitsigns.nav_hunk("prev", { target = "all" })
-				end
-			end, {
-				buffer = bufnr,
-				desc = "VCS: [p]revious [c]hange hunk",
-			})
+			end
+			map("n", "]c", nav("]c", "next"), "[n]ext [c]hange hunk")
+			map("n", "[c", nav("[c", "prev"), "[p]revious [c]hange hunk")
 		end,
 	})
 
@@ -190,11 +151,11 @@ later(function()
 		current_only = true,
 		-- Any blend > 0 makes the text under the bar's blank cells show through,
 		-- so the last columns of a line are no longer hidden behind it.
-		winblend = 30,
+		-- Rex: no blend, a blended float is recomposited on every redraw
+		winblend = Config.in_rex and 0 or 30,
 		zindex = 21,
 		excluded_filetypes = {
-			"snacks_picker_list",
-			"snacks_picker_input",
+			"minifiles",
 			"fzf",
 			"netrw",
 			"qf",

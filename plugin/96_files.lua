@@ -3,17 +3,25 @@
 -- └────────────────────────┘
 --
 -- Opened with `<Leader>ed` / `<Leader>ef` (see 'plugin/20_keymaps.lua').
--- The sidebar tree is 'snacks.explorer' (`<Leader>op`, 'plugin/94_completion.lua');
--- this is the floating, column-based explorer.
+-- Floating, column-based explorer; also replaces netrw for `nvim <dir>`.
 
 local now_if_args = Config.now_if_args
 local later = Config.later
+
+-- mini.files names every one of its buffers 'minifiles://<buf_id>/<fs path>',
+-- including the preview column (which shows the real file under the cursor),
+-- so this recovers the real path regardless of the window's role.
+---@param buf_id integer
+---@return string|nil
+local function minifiles_path(buf_id)
+	return vim.api.nvim_buf_get_name(buf_id):match("^minifiles://%d+/(.*)$")
+end
 
 now_if_args(function()
 	require("mini.files").setup({
 		windows = {
 			preview = true,
-			width_focus = 30, -- Same as the 'snacks.explorer' card
+			width_focus = 30,
 			width_nofocus = 20,
 			width_preview = math.min(60, math.floor(0.3 * vim.o.columns)),
 		},
@@ -37,7 +45,7 @@ now_if_args(function()
 	Config.new_autocmd("User", "MiniFilesBufferCreate", function(args)
 		vim.keymap.set("n", "<CR>", function()
 			MiniFiles.go_in({ close_on_file = true })
-		end, { buffer = args.data.buf_id, desc = "Open" })
+		end, { buf = args.data.buf_id, desc = "Open" })
 	end, "Open mini.files entry on <CR>")
 
 	-- Dim unfocused columns -----------------------------------------------------
@@ -75,7 +83,7 @@ now_if_args(function()
 	end
 
 	-- Anchor the columns against the top-left of the editor, 40% of the screen
-	-- tall, like the 'snacks.explorer' card ('plugin/94_completion.lua').
+	-- tall.
 	-- `row`/`col` are otherwise left alone: mini.files already cascades each
 	-- column's `col` from 0 (flush left) based on the cumulative width of the
 	-- columns to its left, so overriding `col` here would stack every column
@@ -84,12 +92,8 @@ now_if_args(function()
 		return math.floor(0.4 * vim.o.lines) - 2 -- minus the border
 	end
 
-	-- mini.files names every one of its buffers 'minifiles://<buf_id>/<fs path>',
-	-- including the preview column (which shows the real file under the
-	-- cursor), so this recovers the real path regardless of the window's role.
 	local function minifiles_win_path(win_id)
-		local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win_id))
-		return name:match("^minifiles://%d+/(.*)$")
+		return minifiles_path(vim.api.nvim_win_get_buf(win_id))
 	end
 
 	local function on_window_open(args)
@@ -200,16 +204,13 @@ now_if_args(function()
 	Config.new_autocmd("VimResized", nil, resize_backdrop, "Resize mini.files backdrop")
 end)
 
--- Git, diagnostic and hidden-file status (snacks.explorer parity) ===========
+-- Git, diagnostic and hidden-file status ====================================
 --
--- 'snacks.explorer' (the sidebar tree, `<Leader>op`) shows a git-status icon
--- next to every entry, recolors the filename to match, rolls that status up
--- to parent directories, dims dotfiles/gitignored paths, and shows a
--- diagnostic icon for files with LSP problems. mini.files has none of this
--- built in, so it is recreated here with |extmarks| on `MiniFilesBufferUpdate`.
--- The git-status categorisation and merge rules are ported from
--- 'snacks.nvim's own 'lua/snacks/picker/source/git.lua' and
--- 'lua/snacks/explorer/git.lua' so the colors and icons match exactly.
+-- Adds a git-status icon next to every entry (rolled up to parent
+-- directories), recolors the filename to match, dims dotfiles/gitignored
+-- paths, and shows a diagnostic icon for files with LSP problems, using
+-- |extmarks| on `MiniFilesBufferUpdate`. Status parsing and merging reuse
+-- 'snacks.nvim's git helpers.
 later(function()
 	local ns_git = vim.api.nvim_create_namespace("minifiles_status_git")
 	local ns_diag = vim.api.nvim_create_namespace("minifiles_status_diag")
@@ -236,67 +237,11 @@ later(function()
 
 	-- Git status ----------------------------------------------------------------
 	--
-	-- `git_status()` turns a two-letter porcelain code into a category (plus
-	-- whether it is staged/unmerged); `merge_status()` combines two codes the
-	-- same way a directory's status becomes the "worst" of its children's.
-	-- Both are a direct port of 'snacks.nvim's versions.
-
-	local CATEGORY_OF = { A = "added", D = "deleted", M = "modified", R = "renamed", C = "copied" }
-	local CODE_OF =
-		{ added = "A", deleted = "D", modified = "M", renamed = "R", copied = "C", untracked = "?", ignored = "!" }
-	local PRIORITY_ORDER = "!?CRDAM"
-
-	---@param xy string
-	local function git_status(xy)
-		local x, y = xy:sub(1, 1), xy:sub(2, 2)
-		if xy == "??" then
-			return { status = "untracked" }
-		elseif xy == "!!" then
-			return { status = "ignored" }
-		elseif xy == "UU" then
-			return { status = "modified", unmerged = true }
-		elseif xy == "DD" then
-			return { status = "deleted", unmerged = true }
-		elseif xy == "AA" then
-			return { status = "added", unmerged = true }
-		elseif x == "U" or y == "U" then
-			return { status = (x == "A" or y == "A") and "added" or "deleted", unmerged = true }
-		elseif CATEGORY_OF[x] ~= nil then
-			return { status = CATEGORY_OF[x], staged = true }
-		elseif CATEGORY_OF[y] ~= nil then
-			return { status = CATEGORY_OF[y] }
-		end
-		return { status = "modified" }
-	end
-
-	---@param status table
-	local function status_priority(status)
-		local code = CODE_OF[status.status]
-		local prio = (PRIORITY_ORDER:find(code, 1, true) or 0) + (status.unmerged and 20 or 0)
-		if not status.staged and code ~= "!" then
-			prio = prio + 10
-		end
-		return prio
-	end
-
-	---@param a string
-	---@param b string
-	local function merge_status(a, b)
-		if a == b then
-			return a
-		end
-		local as, bs = git_status(a), git_status(b)
-		if as.unmerged or bs.unmerged then
-			return status_priority(as) > status_priority(bs) and a or b
-		end
-		if not as.staged or not bs.staged then
-			if as.status == bs.status then
-				return as.staged and b or a
-			end
-			return " M"
-		end
-		return "M "
-	end
+	-- `git_status()` turns a two-letter porcelain code into
+	-- `{ status, staged?, unmerged? }`; `merge_status()` combines two codes into
+	-- the "worst" one, which is how a directory's status is derived.
+	local snacks_git = require("snacks.picker.source.git")
+	local git_status, merge_status = snacks_git.git_status, snacks_git.merge_status
 
 	-- stylua: ignore
 	local GIT_HL = {
@@ -351,17 +296,21 @@ later(function()
 	---@param callback fun(results: {status: string, file: string}[])
 	local function git_fetch(root, callback)
 		vim.system(
-			{ "git", "status", "--porcelain=v1", "--ignored=matching" },
+			{ "git", "status", "--porcelain=v1", "-z", "--ignored=matching" },
 			{ text = true, cwd = root },
 			function(out)
 				if out.code ~= 0 or out.stdout == nil then
 					return
 				end
-				local results = {}
-				for line in out.stdout:gmatch("[^\r\n]+") do
-					local status, file = line:match("^(..) (.+)$")
-					if status ~= nil then
-						file = file:match("^.* %-> (.+)$") or file -- rename: "old -> new"
+				-- `-z`: NUL-separated, names unquoted; a rename/copy entry is
+				-- followed by an extra field holding the source path.
+				local results, skip = {}, false
+				for field in out.stdout:gmatch("[^%z]+") do
+					local status, file = field:match("^(..) (.+)$")
+					if skip then
+						skip = false
+					elseif status ~= nil then
+						skip = status:find("[RC]") ~= nil
 						file = file:gsub("/$", "") -- directory entries are reported with a trailing slash
 						table.insert(results, { status = status, file = root .. "/" .. file })
 					end
@@ -392,28 +341,25 @@ later(function()
 		end)
 	end
 
-	---@param path string
-	---@param is_dir boolean
+	-- Index results once: `exact[path]` is a path's own status (first one wins),
+	-- `rolled[dir]` is the merge of every non-ignored descendant's status, in
+	-- git's output order. Cached on the results table itself.
 	---@param results {status: string, file: string}[]
-	---@return string|nil
-	local function entry_status(path, is_dir, results)
+	local function status_index(results)
+		if results.index ~= nil then
+			return results.index
+		end
+		local exact, rolled = {}, {}
 		for _, r in ipairs(results) do
-			if r.file == path then
-				return r.status
+			exact[r.file] = exact[r.file] or r.status
+			if r.status:sub(1, 1) ~= "!" then
+				for dir in vim.fs.parents(r.file) do
+					rolled[dir] = rolled[dir] ~= nil and merge_status(rolled[dir], r.status) or r.status
+				end
 			end
 		end
-		if not is_dir then
-			return nil
-		end
-		-- A directory's status is the merge of every (non-ignored) descendant's,
-		-- mirroring how 'snacks.explorer' marks a folder dirty.
-		local prefix, merged = path .. "/", nil
-		for _, r in ipairs(results) do
-			if r.status:sub(1, 1) ~= "!" and r.file:sub(1, #prefix) == prefix then
-				merged = merged ~= nil and merge_status(merged, r.status) or r.status
-			end
-		end
-		return merged
+		results.index = { exact = exact, rolled = rolled }
+		return results.index
 	end
 
 	---@param buf_id integer
@@ -423,9 +369,10 @@ later(function()
 			return
 		end
 		vim.api.nvim_buf_clear_namespace(buf_id, ns_git, 0, -1)
+		local index = status_index(results)
 		for _, item in ipairs(fs_items(buf_id)) do
 			local entry = item.fs_entry
-			local xy = entry_status(entry.path, entry.fs_type == "directory", results)
+			local xy = index.exact[entry.path] or (entry.fs_type == "directory" and index.rolled[entry.path] or nil)
 			local hl = nil
 			if xy ~= nil then
 				local status = git_status(xy)
@@ -453,8 +400,7 @@ later(function()
 	---@param buf_id integer
 	---@return string|nil root
 	local function buffer_git_root(buf_id)
-		local name = vim.api.nvim_buf_get_name(buf_id)
-		local dir = name:match("^minifiles://%d+/(.*)$")
+		local dir = minifiles_path(buf_id)
 		if dir == nil then
 			return nil
 		end
@@ -485,7 +431,7 @@ later(function()
 	-- Diagnostics -----------------------------------------------------------
 	--
 	-- Worst severity of each open file is rolled up to its parent directories,
-	-- same as 'snacks.explorer's 'lua/snacks/explorer/diagnostics.lua'.
+	-- like 'snacks.nvim's explorer does.
 
 	-- stylua: ignore
 	local DIAG_ICON = { Error = " ", Warn = " ", Hint = " ", Info = " " }
@@ -531,7 +477,7 @@ later(function()
 
 	-- Symlinks ----------------------------------------------------------------
 	--
-	-- Shown as `-> target`, same as 'snacks.explorer's filename formatter.
+	-- Shown as `-> target` after the name.
 
 	local function render_symlinks(buf_id)
 		if not vim.api.nvim_buf_is_valid(buf_id) then
@@ -560,6 +506,13 @@ later(function()
 		render_diag(args.data.buf_id)
 		render_symlinks(args.data.buf_id)
 	end, "Render mini.files git/diagnostic/symlink status")
+
+	-- `nvim <dir>` opens the explorer before this block runs; render it now.
+	for _, buf_id in ipairs(minifiles_buffers()) do
+		refresh_git(buf_id)
+		render_diag(buf_id)
+		render_symlinks(buf_id)
+	end
 
 	Config.new_autocmd("DiagnosticChanged", nil, function()
 		for _, buf_id in ipairs(minifiles_buffers()) do

@@ -1,7 +1,7 @@
 {
   "plugins": {
     "ayugloom.nvim": {
-      "rev": "106b8509e158de6cd63ca9326de124d9da3a5e2a",
+      "rev": "54bc5d5fe516768edd63e01c87ad15fefd464e50",
       "src": "https://github.com/lucobellic/ayugloom.nvim"
     },
     "bento.nvim": {
@@ -9,20 +9,16 @@
       "src": "https://github.com/serhez/bento.nvim"
     },
     "blink-ripgrep.nvim": {
-      "rev": "044ce204e70d348331b1f783ec86b4fa09a9416f",
+      "rev": "f6d9fb8b939e7478899eb2762f6cbc78f12b8f0e",
       "src": "https://github.com/mikavilpas/blink-ripgrep.nvim"
     },
     "blink.cmp": {
-      "rev": "788f589ae03172a8cdea912a8c448315219dc874",
+      "rev": "3d3631f641e6e9b60066f269f435d23c524ceeb0",
       "src": "https://github.com/saghen/blink.cmp"
     },
     "blink.lib": {
       "rev": "fd9a48ebbe6ec30d5dfcc5b42c243941ccdca1aa",
       "src": "https://github.com/saghen/blink.lib"
-    },
-    "bufferline.nvim": {
-      "rev": "655133c3b4c3e5e05ec549b9f8cc2894ac6f51b3",
-      "src": "https://github.com/akinsho/bufferline.nvim"
     },
     "cendre": {
       "rev": "5c9d924a4c75c130a1c812ee3e240d78a92d2c3a",
@@ -38,7 +34,7 @@
       "src": "https://github.com/tanmaymanojgandhi/circadia"
     },
     "claudecode.nvim": {
-      "rev": "c0deb41a0c6ac74c620be0a683aa9834e535c84a",
+      "rev": "8bcc7bb816750405b624b4a4e05f9ef367715d1e",
       "src": "https://github.com/coder/claudecode.nvim"
     },
     "conform.nvim": {
@@ -62,47 +58,43 @@
       "src": "https://github.com/j-hui/fidget.nvim"
     },
     "flume.nvim": {
-      "rev": "285fdd126e387006faab5a5d845e5a1fb083e955",
+      "rev": "1c4430f4b977a65c4842ada93c742c8333e22bee",
       "src": "https://github.com/mitander/flume.nvim"
     },
     "friendly-snippets": {
-      "rev": "b4d01b0fdf3c9a549961c2f9ffe8dc09be166219",
+      "rev": "7a1c9f7897a4eb078b157a04c7af81e5869215b1",
       "src": "https://github.com/rafamadriz/friendly-snippets"
     },
     "fzf-lua": {
-      "rev": "5b88d6f0af7fcb41d4a8bb340bf70d7e3824ee9d",
+      "rev": "a3b5e6bebcc604d0286fffa1c4eb05b066a2a198",
       "src": "https://github.com/ibhagwan/fzf-lua"
     },
     "gitsigns.nvim": {
-      "rev": "d4854fa9a94b5c8b37dd209fb4a19e98e764186f",
+      "rev": "ea38d317af34f8ffcfbaf0f0dcc1471736661a4c",
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "gruvbox.nvim": {
-      "rev": "154eb5ff5b96d0641307113fa385eaf0d36d9796",
+      "rev": "48262cda6a8a921b159c8ec3e21b48ccd870b7b2",
       "src": "https://github.com/ellisonleao/gruvbox.nvim"
     },
     "inc-rename.nvim": {
       "rev": "ddff8bd3eccedf043bd73f5bf89cf90d2d6d8105",
       "src": "https://github.com/smjonas/inc-rename.nvim"
     },
-    "incline.nvim": {
-      "rev": "debd628e9395f7a9da57bdc31ce75ca6b40a880b",
-      "src": "https://github.com/b0o/incline.nvim"
-    },
     "indent-blankline.nvim": {
       "rev": "f1e186e44d3b7f9ae918008e2c28ce37c6023d2d",
       "src": "https://github.com/lukas-reineke/indent-blankline.nvim"
     },
     "jb.nvim": {
-      "rev": "232ec924860c80fd599910730587d240c29746ee",
+      "rev": "5fa87f58164030687f8e58d5616357297803a3c8",
       "src": "https://github.com/nickkadutskyi/jb.nvim"
     },
     "jet.nvim": {
-      "rev": "505c7e578d96dec40df33f57c1e3c33d51c30973",
+      "rev": "9cd7e69d066292ff550d05b82434f4474cc2e6ff",
       "src": "https://github.com/wurli/jet.nvim"
     },
     "jupynvim": {
-      "rev": "219b01c790ac0ec72b35230e3c4ca3faf4a78877",
+      "rev": "7f35c2208bc6daa889b12a7bc135688569b4d2d4",
       "src": "https://github.com/sheng-tse/jupynvim",
       "version": ">=0.0.0"
     },
@@ -130,10 +122,6 @@
       "rev": "3f0e6da0334d236770a791c1502e263408da10aa",
       "src": "https://github.com/MartyBeGood/lorem-gypsum.nvim"
     },
-    "lualine-lsp-progress": {
-      "rev": "56842d097245a08d77912edf5f2a69ba29f275d7",
-      "src": "https://github.com/arkav/lualine-lsp-progress"
-    },
     "lualine.nvim": {
       "rev": "221ce6b2d999187044529f49da6554a92f740a96",
       "src": "https://github.com/nvim-lualine/lualine.nvim"
@@ -147,11 +135,11 @@
       "src": "https://github.com/rktjmp/lush.nvim"
     },
     "markview.nvim": {
-      "rev": "ecc5a8867daa1856f8bcc5fdbceca8f5a5ce5f5d",
+      "rev": "a6dbc5a4a4828b474c81fbcec11546cbd9000e3b",
       "src": "https://github.com/OXY2DEV/markview.nvim"
     },
     "mason-lspconfig.nvim": {
-      "rev": "a338f44149f5673882c32629697d67b0c0547aec",
+      "rev": "761d376b5fbe6b21f659432ffadc1205c660176c",
       "src": "https://github.com/mason-org/mason-lspconfig.nvim"
     },
     "mason.nvim": {
@@ -167,7 +155,7 @@
       "src": "https://github.com/davidmh/mdx.nvim"
     },
     "mini.nvim": {
-      "rev": "ed8683521996657ce774e5eec9d2f9b1b5ecef82",
+      "rev": "24cf4ad5840f0d092e3d8296b17eaf7026bf27f3",
       "src": "https://github.com/nvim-mini/mini.nvim"
     },
     "neovim-ayu": {
@@ -186,12 +174,8 @@
       "rev": "be2d7b2be01860b5445a007ff2bc72b29896db6b",
       "src": "https://github.com/kevinhwang91/nvim-hlslens"
     },
-    "nvim-lint": {
-      "rev": "f6230a5c06ba59e6059c14637f1dbe29a7978b9b",
-      "src": "https://github.com/mfussenegger/nvim-lint"
-    },
     "nvim-lspconfig": {
-      "rev": "77b7432d4770d23b277d37923e5a08a442d8bb07",
+      "rev": "7d22e678970d95d8d18494ec389c52b07111c53a",
       "src": "https://github.com/neovim/nvim-lspconfig"
     },
     "nvim-navic": {
@@ -199,7 +183,7 @@
       "src": "https://github.com/SmiteshP/nvim-navic"
     },
     "nvim-treesitter": {
-      "rev": "a2f694478be07f89c2d03cc17858a8745a400c4b",
+      "rev": "52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b",
       "src": "https://github.com/nvim-treesitter/nvim-treesitter"
     },
     "nvim-treesitter-context": {
@@ -244,6 +228,14 @@
       "rev": "4a6883cb13fe097a20a046eb55f6dffd239276e3",
       "src": "https://github.com/stevearc/quicker.nvim"
     },
+    "rainbow-delimiters.nvim": {
+      "rev": "65734f76783705255d9ede8a6e4692e1572801a5",
+      "src": "https://gitlab.com/HiPhish/rainbow-delimiters.nvim"
+    },
+    "rex-navigator.nvim": {
+      "rev": "6dc3f2fd3e3abe4738b3f7ba4185d3a5fb1c247f",
+      "src": "https://github.com/baggiponte/rex-navigator.nvim"
+    },
     "rwth.nvim": {
       "rev": "2665399ef0f12b2b1b2005fba17f13f4896e31b7",
       "src": "https://github.com/mryodo/rwth.nvim"
@@ -253,7 +245,7 @@
       "src": "https://codeberg.org/navahas/sanzo.nvim"
     },
     "satellite.nvim": {
-      "rev": "87843c9c8f28b54332497302de380a6d94c9e82b",
+      "rev": "fc48d8b7644a9636922690287568ef998eacad93",
       "src": "https://github.com/lewis6991/satellite.nvim"
     },
     "snacks.nvim": {
@@ -269,20 +261,20 @@
       "src": "https://github.com/mcauley-penney/techbase.nvim"
     },
     "thorn.nvim": {
-      "rev": "e7074d253db38d76c5b709ac29f22c5e508da9d3",
+      "rev": "b4a21237c5ef202bac5d07e4790c4a09ce03d285",
       "src": "https://github.com/jpwol/thorn.nvim"
-    },
-    "tiny-inline-diagnostic.nvim": {
-      "rev": "46ae9b3c8f3039e96ff4497d190ad0aee091f30d",
-      "src": "https://github.com/rachartier/tiny-inline-diagnostic.nvim"
     },
     "todo-comments.nvim": {
       "rev": "31e3c38ce9b29781e4422fc0322eb0a21f4e8668",
       "src": "https://github.com/folke/todo-comments.nvim"
     },
     "token": {
-      "rev": "19acc041465c89739778a6054da8039b68798251",
+      "rev": "a2804b1785d859c66c7d7890bd4b1403a8f048c1",
       "src": "https://github.com/ThorstenRhau/token"
+    },
+    "triforce.nvim": {
+      "rev": "d06d585277c714c2d1fb6778af242cc89ee5d933",
+      "src": "https://github.com/gisketch/triforce.nvim"
     },
     "trouble.nvim": {
       "rev": "bd67efe408d4816e25e8491cc5ad4088e708a69a",
@@ -297,8 +289,12 @@
       "src": "https://github.com/goerz/vim-slime"
     },
     "vimtex": {
-      "rev": "02eee260766d031185449c9600f03b933fa0357c",
+      "rev": "90cd6619728df9f6161e5691ac247f0fe3437462",
       "src": "https://github.com/lervag/vimtex"
+    },
+    "volt": {
+      "rev": "4351c5cd790a0d39491c4d5c75dd62d7db3d3414",
+      "src": "https://github.com/nvzone/volt"
     },
     "which-key.nvim": {
       "rev": "3aab2147e74890957785941f0c1ad87d0a44c15a",
