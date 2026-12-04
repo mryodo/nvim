@@ -264,6 +264,49 @@ later(function()
 	end)
 	Config.new_autocmd({ "RecordingEnter", "RecordingLeave" }, nil, refresh, "Show macro recording")
 
+	-- jj stand-in for "branch": nearest bookmark at or below @, plus "*" when
+	-- @ has changes. Colocated repos leave git on a detached HEAD, so "branch"
+	-- hides itself there. `jj` runs async, at most once per 2s; the line shows
+	-- the last result meanwhile. Adapted from nickkadutskyi/nvim.
+	local jj = { root = false, text = "", stamp = -math.huge, running = false }
+	local function in_jj()
+		if jj.root == false then
+			jj.root = vim.fs.root(vim.fn.getcwd(), ".jj")
+		end
+		return jj.root ~= nil
+	end
+	Config.new_autocmd("DirChanged", nil, function()
+		jj.root, jj.text, jj.stamp = false, "", -math.huge
+	end, "Reset jj status")
+	local function jj_status()
+		if not in_jj() then
+			return ""
+		end
+		if not jj.running and vim.uv.now() - jj.stamp > 2000 then
+			jj.running = true
+			-- `--ignore-working-copy`: never snapshot from here, that is jj's job
+			-- when you run it, and two snapshots at once would race.
+			local cmd = {
+				"jj", "--ignore-working-copy", "--no-pager", "--color=never", "-R", jj.root,
+				"log", "--no-graph", "-r", "@ | latest(bookmarks() & ancestors(@, 15), 1)",
+				"-T", 'if(current_working_copy, if(empty, "", "*")) ++ "\\t" ++ local_bookmarks.map(|b| b.name()).join(" ") ++ "\\n"',
+			}
+			vim.system(cmd, { text = true }, function(res)
+				local bookmark, dirty = "", false
+				for state, marks in (res.stdout or ""):gmatch("([^\t\n]*)\t([^\n]*)") do
+					dirty = dirty or state == "*"
+					if bookmark == "" then
+						bookmark = marks
+					end
+				end
+				jj.text = res.code == 0 and vim.trim(bookmark .. (dirty and " *" or "")) or ""
+				jj.stamp, jj.running = vim.uv.now(), false
+				refresh()
+			end)
+		end
+		return jj.text
+	end
+
 	local function clock()
 		return "  " .. os.date("%H:%M") .. " "
 	end
@@ -320,7 +363,11 @@ later(function()
 					icon = "",
 					color = primary,
 					padding = { left = 0, right = 1 },
+					cond = function()
+						return not in_jj()
+					end,
 				},
+				{ jj_status, icon = "󰘬", color = primary, padding = { left = 0, right = 1 } },
 				{ recording, color = "DiagnosticWarn", padding = { left = 0, right = 1 } },
 				-- Pending keys of an unfinished command ('showcmdloc')
 				{ "%S", color = secondary, padding = { left = 0, right = 1 } },

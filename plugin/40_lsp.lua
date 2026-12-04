@@ -31,6 +31,7 @@ now_if_args(function()
 		"json",
 		"toml",
 		"yaml",
+		"jjdescription", -- `jj describe` / `jj commit` message buffer
 	}
 	local isnt_installed = function(lang)
 		return #vim.api.nvim_get_runtime_file("parser/" .. lang .. ".*", false) == 0

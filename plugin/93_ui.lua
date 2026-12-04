@@ -121,7 +121,28 @@ now(function()
 		end,
 	})
 
-	local background_schemes = { light = "koda-glade", dark = "koda-dark" }
+	-- Palette set by `theme <name>` (~/.config/theme/theme). `term` = Kitty/Ghostty theme files.
+	local themes = {
+		koda = { light = "koda-glade", dark = "koda-dark" },
+		kanso = {
+			light = "kanso-pearl", dark = "kanso-zen",
+			term = { light = "kanso_pearl", dark = "kanso_zen" },
+			src = "https://github.com/webhooked/kanso.nvim",
+		},
+		vague = { light = "koda-glade", dark = "vague", src = "https://github.com/vague-theme/vague.nvim" },
+		oxocarbon = {
+			light = "oxocarbon", dark = "oxocarbon",
+			term = { light = "oxocarbon-light", dark = "oxocarbon-plus" },
+			src = "https://github.com/nyoom-engineering/oxocarbon.nvim",
+		},
+	}
+	local ok_theme, theme_lines = pcall(vim.fn.readfile, vim.fn.expand("~/.local/state/theme/current"))
+	local active = themes[ok_theme and theme_lines[1] or "koda"] or themes.koda
+	if active.src then
+		add({ active.src })
+	end
+	local background_schemes = { light = active.light, dark = active.dark }
+	local term_schemes = active.term or background_schemes
 
 	-- Persisted across sessions so a new `nvim` starts in whatever 'background'
 	-- the last `\b` left behind, whether that happened in this terminal or
@@ -210,8 +231,8 @@ now(function()
 		local scheme = background_schemes[vim.o.background]
 		vim.cmd("colorscheme " .. scheme)
 		write_background(vim.o.background)
-		sync_kitty(scheme)
-		sync_ghostty(scheme)
+		sync_kitty(term_schemes[vim.o.background])
+		sync_ghostty(term_schemes[vim.o.background])
 	end
 	vim.keymap.set("n", "\\b", toggle_background, { desc = "Toggle background" })
 
@@ -224,7 +245,9 @@ end)
 later(function()
 	-- Terminals on the float tint, marking them as tool panes
 	local tint_terminal = function()
-		vim.wo.winhighlight = "Normal:NormalFloat"
+		-- `[0][0]` = `:setlocal`; plain `vim.wo` also sets the global value,
+		-- which then leaks into any buffer `:edit`ed later (e.g. inverse search)
+		vim.wo[0][0].winhighlight = "Normal:NormalFloat"
 	end
 	Config.new_autocmd({ "TermOpen", "BufWinEnter" }, "term://*", tint_terminal, "Tint terminal windows")
 
