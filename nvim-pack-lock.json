@@ -1,5 +1,10 @@
 {
   "plugins": {
+    "avante.nvim": {
+      "rev": "6b0c359ff11ecb464a877273851888b3c5e99d57",
+      "src": "https://github.com/yetone/avante.nvim",
+      "version": ">=0.0.0"
+    },
     "ayugloom.nvim": {
       "rev": "54bc5d5fe516768edd63e01c87ad15fefd464e50",
       "src": "https://github.com/lucobellic/ayugloom.nvim"
@@ -33,9 +38,9 @@
       "rev": "85a6e75bfedf7560616174303fd50b1f1a34f881",
       "src": "https://github.com/tanmaymanojgandhi/circadia"
     },
-    "claudecode.nvim": {
-      "rev": "8bcc7bb816750405b624b4a4e05f9ef367715d1e",
-      "src": "https://github.com/coder/claudecode.nvim"
+    "codecompanion.nvim": {
+      "rev": "4280952b68a00f213c19f1783dd5e215d27f0dbb",
+      "src": "https://github.com/olimorris/codecompanion.nvim"
     },
     "conform.nvim": {
       "rev": "016802de402556da54c36bd7359b441266b01cdd",
@@ -154,6 +159,14 @@
       "rev": "6c3dc7c4a4b58b5d86404c21a9b4655282ca08c5",
       "src": "https://github.com/davidmh/mdx.nvim"
     },
+    "mega.cmdparse": {
+      "rev": "47ea5b1b23059fbb79a8e262002f32e7cd8aed90",
+      "src": "https://github.com/ColinKennedy/mega.cmdparse"
+    },
+    "mega.logging": {
+      "rev": "194ad8c300186e73c3eb1ebeb3ede42eb219be3b",
+      "src": "https://github.com/ColinKennedy/mega.logging"
+    },
     "mini.nvim": {
       "rev": "24cf4ad5840f0d092e3d8296b17eaf7026bf27f3",
       "src": "https://github.com/nvim-mini/mini.nvim"
@@ -197,11 +210,6 @@
     "nvim-ts-autotag": {
       "rev": "d7220b55e16ed3c04e88086256def5d282429493",
       "src": "https://github.com/windwp/nvim-ts-autotag"
-    },
-    "opencode.nvim": {
-      "rev": "84eabfbe65a44f452ee302fe360cea9fd9939f31",
-      "src": "https://github.com/nickjvandyke/opencode.nvim",
-      "version": ">=0.0.0"
     },
     "otter.nvim": {
       "rev": "6f05811621460eca983bf2cd877e63c59a40720e",
@@ -247,6 +255,10 @@
     "satellite.nvim": {
       "rev": "fc48d8b7644a9636922690287568ef998eacad93",
       "src": "https://github.com/lewis6991/satellite.nvim"
+    },
+    "sidekick.nvim": {
+      "rev": "3d80a47e6375f6d647c9695d3afea6fa1b3275df",
+      "src": "https://github.com/folke/sidekick.nvim"
     },
     "snacks.nvim": {
       "rev": "51c66de000d5b4b8a92cf545d8b07c688b129989",

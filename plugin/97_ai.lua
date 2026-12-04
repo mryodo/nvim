@@ -5,52 +5,13 @@
 local add = vim.pack.add
 local later = Config.later
 
--- opencode ===================================================================
--- Deferred: this block only registers keymaps.
+-- Switch: NVIM_AI=1 (default) codecompanion + sidekick, NVIM_AI=2 avante.
+-- Both drive Claude Code through `claude-agent-acp` (npm -g --prefix ~/.local
+-- @zed-industries/claude-agent-acp), which reuses the `claude` CLI login.
+local mode = tonumber(vim.env.NVIM_AI) or 1
+
+-- Shared ======================================================================
 later(function()
-	vim.pack.add({
-		{
-			src = "https://github.com/nickjvandyke/opencode.nvim",
-			version = vim.version.range("*"), -- Latest stable release
-		},
-	})
-
-	-- Recommended/example keymaps
-	vim.keymap.set({ "n", "x" }, "<C-a>", function()
-		require("opencode").ask("@this: ")
-	end, { desc = "Ask OpenCode…" })
-	vim.keymap.set({ "n", "x" }, "<C-x>", function()
-		require("opencode").select()
-	end, { desc = "Select OpenCode…" })
-	vim.keymap.set({ "n", "x" }, "go", function()
-		return require("opencode").operator("@this ")
-	end, { desc = "Append range to OpenCode", expr = true })
-	vim.keymap.set({ "n" }, "goo", function()
-		return require("opencode").operator("@this ") .. "_"
-	end, { desc = "Append line to OpenCode", expr = true })
-	vim.keymap.set({ "n" }, "<S-C-u>", function()
-		require("opencode").command("session.half.page.up")
-	end, { desc = "Scroll OpenCode up" })
-	vim.keymap.set({ "n" }, "<S-C-d>", function()
-		require("opencode").command("session.half.page.down")
-	end, { desc = "Scroll OpenCode down" })
-end)
-
--- Claude Code ================================================================
-later(function()
-	add({ "https://github.com/coder/claudecode.nvim" })
-	require("claudecode").setup()
-
-	vim.keymap.set("n", "<leader>ac", "<cmd>ClaudeCode<cr>", { desc = "Toggle Claude" })
-	vim.keymap.set("n", "<leader>af", "<cmd>ClaudeCodeFocus<cr>", { desc = "Focus Claude" })
-	vim.keymap.set("n", "<leader>ar", "<cmd>ClaudeCode --resume<cr>", { desc = "Resume Claude" })
-	vim.keymap.set("n", "<leader>aC", "<cmd>ClaudeCode --continue<cr>", { desc = "Continue Claude" })
-	vim.keymap.set("n", "<leader>am", "<cmd>ClaudeCodeSelectModel<cr>", { desc = "Select Claude model" })
-	vim.keymap.set("n", "<leader>ab", "<cmd>ClaudeCodeAdd %<cr>", { desc = "Add current buffer" })
-	vim.keymap.set("v", "<leader>as", "<cmd>ClaudeCodeSend<cr>", { desc = "Send to Claude" })
-	vim.keymap.set("n", "<leader>aa", "<cmd>ClaudeCodeDiffAccept<cr>", { desc = "Accept diff" })
-	vim.keymap.set("n", "<leader>ad", "<cmd>ClaudeCodeDiffDeny<cr>", { desc = "Deny diff" })
-
 	-- Last Claude answer as markdown, so markview renders the LaTeX.
 	-- ponytail: newest transcript across all projects = the session you just talked to.
 	vim.keymap.set("n", "<leader>al", function()
@@ -75,7 +36,56 @@ later(function()
 		vim.bo.filetype = "markdown"
 	end, { desc = "Last Claude answer (rendered)" })
 
-	Config.new_autocmd("FileType", { "minifiles", "netrw" }, function(args)
-		vim.keymap.set("n", "<leader>as", "<cmd>ClaudeCodeTreeAdd<cr>", { buf = args.buf, desc = "Add file" })
-	end, "Claude: add file from explorer")
 end)
+
+if mode == 1 then
+	-- sidekick: terminal for claude/opencode CLIs ============================
+	later(function()
+		add({ "https://github.com/folke/sidekick.nvim" })
+		require("sidekick").setup({ nes = { enabled = false } }) -- NES needs Copilot
+
+		local cli = function() return require("sidekick.cli") end
+		local map = vim.keymap.set
+		map({ "n", "t", "i", "x" }, "<C-.>", function() cli().focus() end, { desc = "Sidekick focus" })
+		map("n", "<leader>ac", function() cli().toggle({ name = "claude", focus = true }) end, { desc = "Toggle Claude" })
+		map("n", "<leader>ao", function() cli().toggle({ name = "opencode", focus = true }) end, { desc = "Toggle OpenCode" })
+		map("n", "<leader>aS", function() cli().select({ filter = { installed = true } }) end, { desc = "Select CLI" })
+		map("n", "<leader>ad", function() cli().close() end, { desc = "Detach CLI" })
+		map({ "n", "x" }, "<leader>at", function() cli().send({ msg = "{this}" }) end, { desc = "Send this" })
+		map("n", "<leader>ab", function() cli().send({ msg = "{file}" }) end, { desc = "Send buffer" })
+		map("x", "<leader>as", function() cli().send({ msg = "{selection}" }) end, { desc = "Send selection" })
+		map({ "n", "x" }, "<leader>ap", function() cli().prompt() end, { desc = "Sidekick prompt" })
+	end)
+
+	-- codecompanion: in-buffer chat with Claude Code over ACP ===============
+	later(function()
+		add({ "https://github.com/olimorris/codecompanion.nvim" }) -- plenary already installed
+		require("codecompanion").setup({
+			interactions = { chat = { adapter = "claude_code" } },
+		})
+		vim.keymap.set({ "n", "x" }, "<leader>ai", "<cmd>CodeCompanionChat Toggle<cr>", { desc = "Chat (Claude Code)" })
+		vim.keymap.set("x", "<leader>aA", "<cmd>CodeCompanionChat Add<cr>", { desc = "Add selection to chat" })
+		vim.keymap.set({ "n", "x" }, "<leader>ak", "<cmd>CodeCompanionActions<cr>", { desc = "CodeCompanion actions" })
+	end)
+else
+	-- avante: Cursor-style sidebar, Claude Code over ACP =====================
+	-- Default keys under <leader>a (aa ask, ae edit, at toggle, ...).
+	Config.new_autocmd("PackChanged", "*", function(ev)
+		if ev.data.spec.name == "avante.nvim" and ev.data.kind ~= "delete" then
+			vim.system({ "make" }, { cwd = ev.data.path }):wait() -- fetches prebuilt binaries
+		end
+	end, "Build avante")
+	later(function()
+		add({
+			"https://github.com/MunifTanjim/nui.nvim",
+			"https://github.com/ColinKennedy/mega.logging",
+			"https://github.com/ColinKennedy/mega.cmdparse",
+			{ src = "https://github.com/yetone/avante.nvim", version = vim.version.range("*") },
+		})
+		require("avante").setup({
+			provider = "claude-code",
+			selector = { provider = "fzf_lua" },
+			input = { provider = "snacks" },
+		})
+	end)
+end
